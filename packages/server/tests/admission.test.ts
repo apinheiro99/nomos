@@ -204,7 +204,9 @@ test("who creates each type of item is its first assignee, and the caller cannot
   await creators({ story: null, task: null, issue: null, epic: null });
   for (const kind of ["story", "task", "issue", "epic"] as const) assert.equal(await assigneeOf(kind, born(kind)), undefined, kind);
   await denied("Claude", CREATE.task, born("task", { assigned_to: 8 }), "governed-property", /who is assigned/);
-  for (const [tool, args] of bulk) await passes("Claude", tool, args);
+  for (const [tool, args] of bulk.slice(0, 2)) await passes("Claude", tool, args);
+  // Admission lets the Stories of an Epic through too, but a Story has a description contract that titles alone cannot meet.
+  await assert.rejects(passes("Claude", bulk[2][0], bulk[2][1]), /every story needs a description/);
   // A project NOMOS does not govern keeps what the caller sends.
   assert.equal(await assigneeOf("issue", { project: 999, subject: "Free", assigned_to: 8 }), 8);
 }));

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared by every project, byte for byte.
-# Publishes the tested commit and its release tag to GitHub. The deploy key and the repository
+# Publishes the tested commit and its release tag to GitHub, which keeps only that tag. The deploy key and the repository
 # address come from protected CI/CD variables; nothing secret is tracked here.
 set -euo pipefail
 [ -z "${CI_SERVER_TLS_CA_FILE:-}" ] || export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"
@@ -17,4 +17,7 @@ export GIT_SSH_COMMAND="ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChec
 # A plain push: GitHub refuses it when its main is not an ancestor, so one project never overwrites another.
 git push "$repository" "$CI_COMMIT_SHA:refs/heads/main"
 git push "$repository" "refs/tags/$tag:refs/tags/$tag"
+# GitHub shows only the latest version: the older release tags leave it (GitLab keeps them all).
+old=$(git ls-remote --tags --refs "$repository" 'v*' | cut -f2 | grep -vxF "refs/tags/$tag" || true)
+[ -z "$old" ] || git push "$repository" $(printf ':%s ' $old)
 echo "published $tag to GitHub"

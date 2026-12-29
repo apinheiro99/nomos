@@ -595,3 +595,22 @@ test("#200: a template deleted before the instructions existed comes back with t
   await use.retention.restore((await use.retention.get()).items[0].key);
   assert.equal((await use.templates.library()).versions.find((v) => v.id === draft.id && v.version === "2.0.0")!.agentInstructions, null);
 }));
+
+test("card contracts for all four types survive persistence and reconnect", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const cards = { epic: "our-epic", story: "our-story", task: "our-task", issue: "our-issue" };
+  for (const [kind, id] of Object.entries(cards)) await use.templates.publish({ ...draft, id, name: id, version: "1.0.0", text: `**Goal of ${kind}**\nSay it.`, agentInstructions: `Write the ${kind}.` });
+  await use.templates.setCards(cards);
+  const { use: restarted, client: taiga } = await setup(pool);
+  assert.deepEqual((await restarted.templates.library()).cards, cards);
+  const server = createNomosServer([createTaigaConnector(taiga, await restarted.templates.cardContracts())]);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "fresh", version: "1" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const { tools } = await client.listTools();
+  for (const [kind, tool] of [["epic", "taiga_epics"], ["story", "taiga_userstories"], ["task", "taiga_tasks"], ["issue", "taiga_issues"]]) {
+    const told = (tools.find((t) => t.name === `${tool}_create`)!.inputSchema.properties!.description as { description: string }).description;
+    assert.match(told, new RegExp(`Goal of ${kind}[^]*Write the ${kind}\\.`), kind);
+  }
+  await client.close();
+}));

@@ -5,15 +5,16 @@ import { ExecutionType } from "./project.ts";
 // The contract of a card description, one per kind, taken from the canonical files in templates/. A description is accepted as written or refused:
 // nothing is repaired, so what reaches the Connector is exactly what the author meant.
 
-export type DescriptionKind = "task" | "story";
+export type DescriptionKind = "task" | "story" | "epic" | "issue";
 /** What the chosen template version asks of a description. Without rules every section is asked for and None is accepted. */
 export type DescriptionContract = { sections: string[]; fieldRules?: Readonly<Record<string, FieldRule>>; agentInstructions?: string | null };
 const CONTRACT = { task: ["task-description", "1.1.0"], story: ["story-description", "1.0.0"] } as const;
 const HEADING = /^\*\*[^*]+\*\*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-/** The ordered section names a description of this kind must have. */
-export function descriptionContract(kind: DescriptionKind): string[] {
+/** The ordered section names a description of this kind ships with. Epics and Issues ship none: theirs is only the one the library chose. */
+export function descriptionContract(kind: keyof typeof CONTRACT): string[] {
+  if (!Object.hasOwn(CONTRACT, kind)) throw new Error(`The ${kind} description has no built-in contract: pass the chosen one.`);
   const [id, version] = CONTRACT[kind];
   return TEMPLATE_CATALOG.find((t) => t.type === "description" && t.id === id && t.version === version)!.sections;
 }
@@ -46,7 +47,9 @@ export function executionTypeOf(text: string): ExecutionType | null {
 }
 
 /** Null when the description follows the contract of its kind, otherwise what is wrong with it. */
-export function descriptionProblem(kind: DescriptionKind, text: string, contract: string[] | DescriptionContract = descriptionContract(kind)): string | null {
+export function descriptionProblem(kind: keyof typeof CONTRACT, text: string, contract?: string[] | DescriptionContract): string | null;
+export function descriptionProblem(kind: DescriptionKind, text: string, contract: string[] | DescriptionContract): string | null;
+export function descriptionProblem(kind: DescriptionKind, text: string, contract: string[] | DescriptionContract = descriptionContract(kind as keyof typeof CONTRACT)): string | null {
   const { sections: expected, fieldRules }: DescriptionContract = Array.isArray(contract) ? { sections: contract } : contract;
   const requirement = (name: string) => fieldRules?.[name]?.requirement ?? "required_allow_none";
   const asked = expected.map((n) => (requirement(n) === "optional" ? `${n} (optional)` : n)).join(", ");
