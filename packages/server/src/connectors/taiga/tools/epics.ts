@@ -3,8 +3,12 @@ import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
+import { badDescription, bulkRefused, chosenDescriptionField, descriptionField, type CardContracts } from "./description.js";
+import { descriptionContract } from "@nomos/shared";
 
-export function registerEpicTools(server: McpServer, client: TaigaClient) {
+export function registerEpicTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+  const contract = contracts.epic ?? null;
+  const storyContract = contracts.story === undefined ? descriptionContract("story") : contracts.story;
   server.tool(
     "taiga_epics_list",
     "List epics. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
@@ -30,7 +34,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
     {
       project: z.number().describe("Project ID"),
       subject: z.string().describe("Epic subject/name"),
-      description: z.string().optional(),
+      description: chosenDescriptionField(contract),
       assigned_to: z.number().optional(),
       color: z.string().optional().describe("HEX color"),
       tags: z.array(z.string()).optional(),
@@ -39,6 +43,8 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
       epics_order: z.number().optional().describe("Epic order"),
     },
     async (params) => {
+      const invalid = badDescription("epic", params.description ?? "", contract);
+      if (invalid) return invalid;
       const data = await withUuid(client, "epic", await client.post("/epics", params));
       return {
         content: [
@@ -88,7 +94,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
     {
       id: z.number().describe("Epic ID"),
       subject: z.string().optional(),
-      description: z.string().optional(),
+      description: (contract === null ? z.string() : descriptionField("Send it only to change it; the new text is checked as a whole.", contract)).optional(),
       assigned_to: z.number().optional(),
       color: z.string().optional(),
       tags: z.array(z.string()).optional(),
@@ -97,6 +103,10 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
       version: z.number().describe("Current version for conflict check; enforced by the MCP (GET before PATCH), a different value is rejected"),
     },
     async ({ id, ...body }) => {
+      if (body.description !== undefined) {
+        const invalid = badDescription("epic", body.description, contract);
+        if (invalid) return invalid;
+      }
       // Issue #207: Taiga accepts a stale Epic version and applies the change, so the check is done here.
       // GET-then-PATCH is not atomic: a write landing between the two calls is still not detected.
       const current = (await client.get(`/epics/${id}`)) as { version: number };
@@ -133,6 +143,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
       bulk_epics: z.string().describe("Newline-separated epic subjects"),
     },
     async (params) => {
+      if (contract !== null) return bulkRefused("epic", "taiga_epics_create");
       const data = await withUuid(client, "epic", await client.post("/epics/bulk_create", params));
       return {
         content: [
@@ -249,6 +260,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient) {
         .describe("Newline-separated user story subjects"),
     },
     async ({ epic_id, ...body }) => {
+      if (storyContract !== null) return bulkRefused("story", "taiga_userstories_create");
       const data = await withUuid(client, "userstory", await client.post(
         `/epics/${epic_id}/related_userstories/bulk_create`,
         body,

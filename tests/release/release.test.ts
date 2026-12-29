@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,4 +72,24 @@ test("delivery contract: the image is built once, after every validation job", (
   for (const name of [...validation, '"Tests"']) assert.ok(job('"Build Release"').includes(name), name);
   assert.match(job('"Tests"'), /artifact: ci-plan\/child\.yml[\s\S]*strategy: depend/);
   assert.equal(ciText().match(/build-release-image\.ts/g)?.length, 1);
+});
+
+test("publication: GitHub keeps only the version just published", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nomos-publish-"));
+  const [source, github] = [path.join(dir, "source"), path.join(dir, "github.git")];
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: source, encoding: "utf8", stdio: "pipe" }).trim();
+  execFileSync("git", ["init", "-q", "--bare", github]);
+  execFileSync("git", ["init", "-q", source]);
+  git("remote", "add", "origin", source);
+  const publish = (tag: string) => {
+    git("commit", "-q", "--allow-empty", "-m", tag);
+    git("tag", tag);
+    execFileSync("bash", [path.resolve("tools/ci/publish-github.sh")], { cwd: source, stdio: "pipe", env: { ...process.env, GITHUB_SSH_KEY_B64: "eA==", GITHUB_REPOSITORY: github, RELEASE_TAG: tag, CI_COMMIT_SHA: git("rev-parse", "HEAD") } });
+  };
+  publish("v2026.12.000001");
+  publish("v2026.12.000002");
+  git("push", "-q", github, "HEAD:refs/tags/other");
+  publish("v2026.12.000003");
+  assert.deepEqual(git("ls-remote", "--tags", "--refs", github).split("\n").map((l) => l.split("\t")[1]), ["refs/tags/other", "refs/tags/v2026.12.000003"]);
+  assert.equal(git("ls-remote", github, "refs/heads/main").split("\t")[0], git("rev-parse", "HEAD"));
 });

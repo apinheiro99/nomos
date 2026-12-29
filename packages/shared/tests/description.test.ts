@@ -85,3 +85,17 @@ test("#200: an empty description is taken only when every section is optional", 
   assert.match(descriptionProblem("story", "", { sections: ["Notes"] })!, /A description is required/);
   assert.match(descriptionProblem("task", "", { sections: ["Execution Type", "Notes"], fieldRules: { "Execution Type": rule("required"), Notes: rule("optional") } })!, /A description is required/);
 });
+
+test("Epic and Issue are checked by the contract chosen for them, named in the refusal", () => {
+  for (const kind of ["epic", "issue"] as const) {
+    assert.equal(descriptionProblem(kind, body({ Goal: "g", Proof: "None" }), RULES), null);
+    assert.match(descriptionProblem(kind, body({ Goal: "None", Proof: "p" }), RULES)!, new RegExp(`The ${kind} description[^]*cannot be None: Goal`));
+  }
+});
+
+test("only Task and Story have a built-in contract: an Epic or Issue without one is refused by the type and by name", () => {
+  for (const kind of ["epic", "issue"] as const) {
+    // @ts-expect-error the contract is required for a kind that ships none
+    assert.throws(() => descriptionProblem(kind, "text"), new RegExp(`The ${kind} description has no built-in contract`));
+  }
+});

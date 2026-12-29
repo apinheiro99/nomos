@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { descriptionProblem, type DescriptionContract, type DescriptionKind } from "@nomos/shared";
 
-/** What each kind of description must have; a list of names asks for every one of them. Null: the library chose none, so any text is taken. Left out: the ones that ship with NOMOS. */
+/** What each kind of description must have; a list of names asks for every one of them. Null: the library chose none, so any text is taken. Left out: the Task and Story ones that ship with NOMOS, none for Epic and Issue. */
 export type CardContracts = Partial<Record<DescriptionKind, Contract>>;
 export type Contract = string[] | DescriptionContract | null;
 
@@ -15,6 +15,9 @@ export const descriptionField = (what: string, contract: Contract) => {
   const guidance = agentInstructions ? `\n\nAuthor instructions, guidance only, never copy them into the description:\n${agentInstructions}` : "";
   return z.string().describe(`${what} Sections, in this order, each a bold line on its own (**Name**) followed by its text: ${names}.${fieldRules ? "" : " Write None where a section does not apply."}${guidance}`);
 };
+
+/** The create argument of a kind that ships no contract: with none chosen it stays free, optional text. */
+export const chosenDescriptionField = (contract: Contract) => (contract === null ? z.string().optional() : descriptionField("The card description, required.", contract));
 
 const refusal = (text: string) => ({ isError: true as const, content: [{ type: "text" as const, text }] });
 
