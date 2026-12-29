@@ -1024,6 +1024,7 @@ Tasks e Stories são governadas pelo mesmo engine, pelo mesmo journal e pelo mes
 - **Identidade e evidência.** A promoção é um movimento interno assinado pelo ator de sistema `NOMOS`, que não é ator do projeto, não é selecionável e não concede permissão a ninguém. O journal guarda a execução da Task que a causou. O artifact `Story Readiness` é determinístico: afirma apenas a Story e as Tasks fechadas, sem model, effort nem evidência de teste ou aceite.
 - **Story Validation Approval.** `Validation → Done` é um pedido explícito de um ator autorizado, com o artifact normal. O guard `tasks-closed` nega a aprovação enquanto houver Task aberta.
 - **Escrita direta.** Com States de Story no workflow ativo, `taiga_userstories_update` não altera mais o status da Story (admission); o status só muda por `nomos_execute_transition` com `type: story`.
+- **Mover Tasks entre Stories.** `taiga_tasks_move_to_story` muda a Story associada a Tasks existentes, sem alterar status ou Sprint. A operação aceita somente itens do mesmo projeto e Sprint, valida todos antes de escrever e confirma cada vínculo depois da escrita. Ela não é uma transição de estado; `taiga_tasks_update.user_story` continua protegido pela admission.
 
 ---
 

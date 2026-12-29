@@ -167,6 +167,56 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
   );
 
   server.tool(
+    "taiga_tasks_move_to_story",
+    "Move existing Tasks to another Story in the same project and Sprint. The move changes only the Story association; every Task keeps its status and Sprint. Task refs and the destination Story ref are preflighted as a group, then each move is verified after the write.",
+    {
+      project: z.number().describe("Project ID"),
+      task_refs: z.array(z.number().int()).min(1).describe("Task refs to move"),
+      user_story_ref: z.number().int().describe("Destination Story ref"),
+    },
+    async ({ project, task_refs, user_story_ref }) => {
+      const refuse = (text: string) => ({ isError: true as const, content: [{ type: "text" as const, text }] });
+      if (new Set(task_refs).size !== task_refs.length) return refuse("Task refs must be unique.");
+
+      type Task = { id: number; ref: number; project: number; user_story: number | null; status: number; milestone: number | null; version: number };
+      type Story = { id: number; ref: number; project: number; milestone: number | null };
+      const destination = (await client.get("/userstories/by_ref", { ref: user_story_ref, project })) as Story;
+      if (destination.project !== project || destination.ref !== user_story_ref) return refuse("Destination Story does not belong to this project.");
+
+      const tasks = await Promise.all(task_refs.map(async (ref) => (await client.get("/tasks/by_ref", { ref, project })) as Task));
+      for (const task of tasks) {
+        if (task.project !== project) return refuse(`Task #${task.ref} does not belong to this project.`);
+        if ((task.milestone ?? null) !== (destination.milestone ?? null)) {
+          return refuse(`Task #${task.ref} and Story #${user_story_ref} are in different Sprints; no Tasks were moved.`);
+        }
+      }
+
+      const moved: { ref: number; from_story: number | null; to_story: number }[] = [];
+      const unchanged: number[] = [];
+      for (const task of tasks) {
+        if (task.user_story === destination.id) {
+          unchanged.push(task.ref);
+          continue;
+        }
+        try {
+          await client.patch(`/tasks/${task.id}`, { user_story: destination.id, version: task.version });
+        } catch (error) {
+          const current = (await client.get(`/tasks/${task.id}`)) as Task;
+          if (current.user_story !== destination.id || current.status !== task.status || (current.milestone ?? null) !== (task.milestone ?? null)) {
+            return refuse(`Move stopped at Task #${task.ref}; completed moves: ${moved.map((item) => `#${item.ref}`).join(", ") || "none"}. ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        const current = (await client.get(`/tasks/${task.id}`)) as Task;
+        if (current.user_story !== destination.id || current.status !== task.status || (current.milestone ?? null) !== (task.milestone ?? null)) {
+          return refuse(`Task #${task.ref} did not move cleanly; completed moves: ${moved.map((item) => `#${item.ref}`).join(", ") || "none"}.`);
+        }
+        moved.push({ ref: task.ref, from_story: task.user_story, to_story: destination.id });
+      }
+      return { content: [{ type: "text" as const, text: JSON.stringify({ project, destination_story_ref: user_story_ref, moved, unchanged }) }] };
+    },
+  );
+
+  server.tool(
     "taiga_tasks_delete",
     "Delete a task.",
     { id: z.number().describe("Task ID") },
