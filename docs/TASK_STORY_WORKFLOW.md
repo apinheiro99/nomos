@@ -14,7 +14,7 @@ This reusable procedure defines a board-driven workflow for projects that use pa
 2. Read the live Task, parent Story, sibling order, dependencies, full comments and transition artifacts unless the owner explicitly narrows a one-off read.
 3. Use one umbrella branch per Story and one child branch per Task, unless the owner or project contract documents an exception. Create each Task branch from its Story branch.
 4. After a Task branch is integrated into its Story branch, verify its commits are present, then delete the obsolete Task branch locally and remotely. Keep the Story branch.
-5. Do not commit or push before the Task’s code review in Validation passes. Do not push documentation-only changes by themselves; include them in an active Task branch so they do not trigger unnecessary CI/CD.
+5. Do not commit or push before the Task’s code review in Validation passes. Do not create a branch solely for documentation: when the owner asks for documentation alongside an active Task, include it in that same Task branch and delivery. Do not push documentation-only changes by themselves; include them in an active Task branch so they do not trigger unnecessary CI/CD.
 6. After the Story branch is merged into the project's integration branch, verify the merge and delete the obsolete Story branch locally and remotely (unless the hosting service already removed it).
 7. A Task pipeline never proves that the Story or production deployment is ready.
 
