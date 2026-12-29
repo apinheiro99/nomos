@@ -424,3 +424,72 @@ test("promoting an Issue is refused, with nothing written, unless its descriptio
     await client.close();
   }
 });
+
+function moveFixture(tasks: Array<{ id: number; ref: number; project: number; user_story: number | null; status: number; milestone: number | null; version: number }>) {
+  const state = new Map(tasks.map((task) => [task.id, { ...task }]));
+  const destination = { id: 300, ref: 33, project: 49, milestone: 12 };
+  const fake = fakeClient();
+  fake.get = async (path, params) => {
+    fake.calls.push(["GET", path, params]);
+    if (path === "/userstories/by_ref") return destination;
+    if (path === "/tasks/by_ref") return [...state.values()].find((task) => task.ref === params.ref)!;
+    const id = Number(path.slice("/tasks/".length));
+    if (path === `/tasks/${id}` && state.has(id)) return { ...state.get(id) };
+    throw new Error(`unexpected GET ${path}`);
+  };
+  fake.patch = async (path, body) => {
+    fake.calls.push(["PATCH", path, body]);
+    const id = Number(path.slice("/tasks/".length));
+    const current = state.get(id);
+    if (path !== `/tasks/${id}` || !current || body.version !== current.version) throw new Error(`unexpected PATCH ${path}`);
+    state.set(id, { ...current, ...body, version: current.version + 1 });
+    return { ...state.get(id) };
+  };
+  return { destination, fake, state };
+}
+
+test("moving Tasks between Stories preflights their Sprint and preserves each Task state", async () => {
+  const { fake, state } = moveFixture([
+    { id: 501, ref: 1, project: 49, user_story: 201, status: 7, milestone: 12, version: 3 },
+    { id: 502, ref: 2, project: 49, user_story: 300, status: 8, milestone: 12, version: 4 },
+  ]);
+  const client = await connected(fake);
+  const reply = await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1, 2], user_story_ref: 33 } });
+  const result = JSON.parse(reply.content[0].text);
+  assert.deepEqual(result.moved, [{ ref: 1, from_story: 201, to_story: 300 }]);
+  assert.deepEqual(result.unchanged, [2]);
+  assert.deepEqual(fake.calls.filter(([method]) => method === "PATCH"), [["PATCH", "/tasks/501", { user_story: 300, version: 3 }]]);
+  assert.deepEqual([state.get(501).status, state.get(501).milestone], [7, 12]);
+  await client.close();
+});
+
+test("moving Tasks rejects duplicate refs and a mixed-Sprint batch before any write", async () => {
+  const { fake } = moveFixture([
+    { id: 501, ref: 1, project: 49, user_story: 201, status: 7, milestone: 12, version: 3 },
+    { id: 502, ref: 2, project: 49, user_story: 202, status: 8, milestone: 13, version: 4 },
+  ]);
+  const client = await connected(fake);
+  assert.equal((await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1, 1], user_story_ref: 33 } })).isError, true);
+  const mixed = await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1, 2], user_story_ref: 33 } });
+  assert.equal(mixed.isError, true);
+  assert.match(mixed.content[0].text, /different Sprints; no Tasks were moved/);
+  assert.equal(fake.calls.some(([method]) => method === "PATCH"), false);
+  await client.close();
+});
+
+test("moving a Task reconciles a lost PATCH response after verifying the committed Story link", async () => {
+  const { fake, state } = moveFixture([
+    { id: 501, ref: 1, project: 49, user_story: 201, status: 7, milestone: 12, version: 3 },
+  ]);
+  const patch = fake.patch;
+  fake.patch = async (path, body) => {
+    await patch(path, body);
+    throw new Error("connection lost after commit");
+  };
+  const client = await connected(fake);
+  const reply = await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1], user_story_ref: 33 } });
+  assert.notEqual(reply.isError, true);
+  assert.deepEqual(JSON.parse(reply.content[0].text).moved, [{ ref: 1, from_story: 201, to_story: 300 }]);
+  assert.deepEqual([state.get(501).status, state.get(501).milestone], [7, 12]);
+  await client.close();
+});
