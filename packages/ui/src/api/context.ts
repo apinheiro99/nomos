@@ -56,6 +56,11 @@ export function useStatuses(projectId: string) {
   // It reads the Connector, like the drift. While it loads or fails there is no list: never an empty one.
   return useQuery({ queryKey: keys.statuses(projectId), queryFn: () => api.projects.statuses(projectId), refetchInterval: 30_000 });
 }
+export function useConnectorProjects() {
+  const api = useApi();
+  return useQuery({ queryKey: ["connector-projects"], queryFn: () => api.projects.connectorProjects() });
+}
+
 export function useStoryStatuses(projectId: string) {
   const api = useApi();
   return useQuery({ queryKey: keys.storyStatuses(projectId), queryFn: () => api.projects.storyStatuses(projectId), refetchInterval: 30_000 });

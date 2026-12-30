@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
+  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, ProjectEdit, Project,
   NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -33,6 +33,9 @@ export interface NomosApi {
     /** Connector projects that are not under NOMOS yet. */
     available(): Promise<ConnectorProject[]>;
     create(input: NewProject, idempotencyKey: string): Promise<Project>;
+    /** Every project of the Connector, the ones under NOMOS included. */
+    connectorProjects(): Promise<ConnectorProject[]>;
+    update(projectId: string, change: ProjectEdit): Promise<Project>;
   };
   /** What a new project is born with. Changing it never changes a project that exists. */
   template: {

@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { NewProject, Project, emptyDirectory, firstWorkflow, bindStates, templateDirectory, withStoryFlow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
+import { NewProject, Project, ProjectEdit, emptyDirectory, firstWorkflow, bindStates, templateDirectory, withStoryFlow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, inTransaction, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
@@ -67,6 +67,10 @@ const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_proj
   FROM projects p JOIN connector_bindings b ON b.project_id = p.id`;
 const UNIQUE_VIOLATION = "23505";
 
+const connectorProjectNotFound = () => new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
+
+const connectorProjectTaken = () => new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
+
 /** The use cases of projects. The API and MCP are two doors to these same functions. */
 export function createProjects(pool: pg.Pool, source: ProjectSource, templates: Templates, account: () => Promise<string | undefined>) {
   const toProject = (row: Record<string, unknown>): Project => Project.parse({
@@ -93,6 +97,27 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       return toProject(rows[0]);
     },
 
+    /** Only the link changes: no template is applied and no card is moved. States without a column there show as drift. */
+    async update(id: string, input: unknown, author: string): Promise<Project> {
+      const { name, connectorProject } = parseInput(ProjectEdit, input, "project");
+      const current = await this.get(id);
+      const relinked = connectorProject !== current.connectorProject;
+      if (name === current.name && !relinked) return current;
+      if (relinked && !(await ask(() => source.list())).some((p) => p.id === connectorProject)) throw connectorProjectNotFound();
+      try {
+        await inTransaction(pool, async (client) => {
+          await client.query("UPDATE projects SET name = $2 WHERE id = $1", [current.id, name]);
+          await client.query("UPDATE connector_bindings SET connector_project = $2 WHERE project_id = $1", [current.id, connectorProject]);
+          const detail = [name !== current.name && `Name: ${current.name} → ${name}.`, relinked && `${source.name} project: ${current.connectorProject} → ${connectorProject}.`].filter(Boolean).join(" ");
+          await recordEvent(client, current.id, { actor: author, type: "configuration", summary: `Project ${name} changed`, workflowVersion: null, steps: [{ name: "Project", outcome: "done", detail }] });
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === UNIQUE_VIOLATION) throw connectorProjectTaken();
+        throw error;
+      }
+      return this.get(id);
+    },
+
     /** The statuses the Connector has right now, not the ones of the last import. */
     async liveStatuses(id: string): Promise<ConnectorStatus[]> {
       const { connectorProject } = await this.get(id);
@@ -108,9 +133,10 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     liveStories: (connectorProject: string): Promise<ConnectorStory[]> => ask(() => source.stories(connectorProject)),
     taskContext: (connectorProject: string, task: ConnectorTask) => ask(() => source.taskContext(connectorProject, task)),
 
-    /** Connector projects that are not under NOMOS yet. */
-    async available(): Promise<ConnectorProject[]> {
+    /** Connector projects that are not under NOMOS yet; `all` also names the ones in use. */
+    async available(includeTaken = false): Promise<ConnectorProject[]> {
       const all = await ask(() => source.list());
+      if (includeTaken) return all;
       const { rows } = await pool.query<{ id: string }>("SELECT connector_project AS id FROM connector_bindings WHERE connector = $1", [source.connector]);
       const taken = new Set(rows.map((r) => r.id));
       return all.filter((p) => !taken.has(p.id));
@@ -158,7 +184,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       if (repeated) return repeated;
       if (start === "template") return createFromTemplate(name, idempotencyKey, author);
       const found = (await ask(() => source.list())).find((p) => p.id === connectorProject);
-      if (!found) throw new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
+      if (!found) throw connectorProjectNotFound();
       return register(name, idempotencyKey, author, found, firstWorkflow(start, found.statuses, randomUUID, found.storyStatuses), emptyDirectory());
     },
   };
@@ -200,7 +226,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       // Either the same request arrived twice at once, or someone else took the Connector project first.
       const winner = await byKey(key);
       if (winner) return winner;
-      throw new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
+      throw connectorProjectTaken();
     }
   }
 }

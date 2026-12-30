@@ -57,6 +57,44 @@ test("projects API: import, list, get, idempotency and conflicts", needsDatabase
   }
 }));
 
+test("a project is renamed and linked to another Connector project, or nothing changes", needsDatabase, () => withDatabase(async (pool) => {
+  await migrate(pool);
+  const { state, source } = fakeTaiga();
+  const http = await startNomosHttpServer(parseNomosHttpConfig({ NOMOS_HTTP_PORT: "0" }), () => createNomosServer(), undefined, createUseCases(pool, source));
+  const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const send = async (method: string, path: string, body: unknown, key?: string) => {
+    const r = await fetch(`${origin}/api/v1${path}`, { method, headers: { origin, "content-type": "application/json", ...(key ? { "idempotency-key": key } : {}) }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const site = (await send("POST", "/projects", website, "key-1")).body;
+    const renamed = await send("PATCH", `/projects/${site.id}`, { name: "Portal", connectorProject: "1" });
+    assert.deepEqual([renamed.status, renamed.body], [200, { ...site, name: "Portal" }]);
+    const moved = await send("PATCH", `/projects/${site.id}`, { name: "Portal", connectorProject: "2" });
+    assert.deepEqual([moved.status, moved.body.connectorProject], [200, "2"]);
+
+    const names = async (query: string) => (await (await fetch(`${origin}/api/v1/connector-projects${query}`)).json()).map((p: { name: string }) => p.name);
+    assert.deepEqual([await names(""), await names("?all=true")], [["Website"], ["Website", "Mobile"]]);
+
+    const other = (await send("POST", "/projects", { ...website, name: "Other" }, "key-2")).body;
+    const refused = async (expected: [number, string], id: string, body: unknown) => {
+      const answer = await send("PATCH", `/projects/${id}`, body);
+      assert.deepEqual([answer.status, answer.body.code], expected);
+    };
+    await refused([409, "connector-project-taken"], other.id, { name: "Other", connectorProject: "2" });
+    await refused([404, "connector-project-not-found"], other.id, { name: "Other", connectorProject: "99" });
+    await refused([422, "invalid-project"], other.id, { name: " ", connectorProject: "1" });
+    await refused([404, "project-not-found"], "nope", { name: "X", connectorProject: "1" });
+    state.down = true;
+    await refused([502, "connector-unavailable"], other.id, { name: "Other", connectorProject: "2" });
+    // The name alone does not need the Connector. MCP has the same use case, as nomos_update_project.
+    assert.equal((await send("PATCH", `/projects/${other.id}`, { name: "Still here", connectorProject: "1" })).status, 200);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE project_id = $1", [site.id])).rows[0].n, 3);
+  } finally {
+    http.close();
+  }
+}));
+
 test("MCP tools answer the same as the use cases, conflicts included", needsDatabase, () => withDatabase(async (pool) => {
   await migrate(pool);
   const useCases = createUseCases(pool, fakeTaiga().source);
@@ -72,11 +110,16 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   assert.deepEqual(await call("nomos_get_project", { project_id: created.id }), { isError: false, body: { ...created, statuses: await useCases.projects.liveStatuses(created.id) } });
   const missing = await call("nomos_get_project", { project_id: "nope" });
   assert.deepEqual([missing.isError, missing.body.code], [true, "project-not-found"]);
+  // Over MCP the caller is an agent: a person renames and relinks in the UI.
+  const edited = await call("nomos_update_project", { project_id: created.id, actor: "Product Owner", name: "Site", connector_project: created.connectorProject });
+  assert.deepEqual([edited.isError, edited.body.code, (await useCases.projects.get(created.id)).name], [true, "not-an-agent", created.name]);
   const draft = (await call("nomos_get_workflow", { project_id: created.id })).body;
   assert.deepEqual(draft.document.states.map((s: { name: string; initial: boolean; terminal: boolean; connectorStatus: string }) => [s.name, s.initial, s.terminal, s.connectorStatus]), [["To Do", true, false, "11"], ["Done", false, true, "12"]]);
   // Drafts are of the administrators; the author is who asked.
   const people = await useCases.actors.get(created.id);
   await useCases.actors.save(created.id, { actors: [...people.actors, { id: "gpt", name: "GPT", kind: "agent", account: "gpt", permissions: ["read", "execute", "administrator"] }], defaults: people.defaults }, people.revision, "test");
+  const relinked = await call("nomos_update_project", { project_id: created.id, actor: "GPT", name: "Site", connector_project: created.connectorProject });
+  assert.deepEqual([relinked.isError, relinked.body.name], [false, "Site"]);
   const save = { project_id: created.id, actor: "GPT", version: 1, revision: 1, document: emptyWorkflow() };
   assert.equal((await call("nomos_save_draft", save)).body.revision, 2);
   const stale = await call("nomos_save_draft", save);

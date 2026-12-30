@@ -77,6 +77,28 @@ test.describe("with a real Taiga", () => {
     await expect(page.getByRole("button", { name: "Publish 1.0.0" })).toBeVisible({ timeout: 60_000 });
     for (const status of ["To Do", "Request", "Validation", "Human Decision", "Cancelled"]) await expect(page.getByLabel(`State ${status}`, { exact: true })).toBeVisible();
     await publishAndActivate(page);
+
+    // A click on the name renames the project and links it to another Taiga project, shown by name; then both are put back.
+    await page.goto("/#/projects");
+    const edit = page.getByRole("dialog", { name: "Edit project" });
+    const row = (project: string) => page.getByRole("main").getByRole("listitem").filter({ has: page.getByRole("link", { name: project, exact: true }) });
+    const relink = async (from: string, to: string, taigaProject: string) => {
+      await page.getByRole("main").getByRole("link", { name: from, exact: true }).click();
+      await edit.getByLabel("Name").fill(to);
+      // The one in use is marked "(current)"; the one born here belongs to another project and is not offered.
+      await expect(edit.getByLabel("Taiga project").locator("option", { hasText: `${name} born` })).toHaveCount(0);
+      await edit.getByLabel("Taiga project").selectOption({ label: taigaProject });
+      await edit.getByRole("button", { name: "Save" }).click();
+      await expect(edit).toHaveCount(0);
+      await expect(row(to)).toContainText(`Taiga: ${taigaProject}`);
+    };
+    await relink(name, `${name} renamed`, `${name} spare`);
+    await relink(`${name} renamed`, name, name);
+
+    await page.getByRole("combobox", { name: "Project" }).selectOption({ label: name });
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }).click();
+    await expect(page.getByRole("main")).toContainText(`Taiga: ${name}`);
+    await expect(page.getByRole("heading", { name: "Move a Task" })).toHaveCount(0);
   });
 });
 

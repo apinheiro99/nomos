@@ -86,3 +86,20 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     await expect(page).toHaveScreenshot(`overview-${viewport.width}.png`);
   });
 }
+
+test("a click on a project renames it and links it to another Connector project; Overview has no Move a Task", async ({ page }) => {
+  await page.goto("/#/projects");
+  const first = page.getByRole("main").getByRole("list").first().getByRole("listitem").first();
+  await expect(first).toContainText(/Taiga: \D/);
+  await first.getByRole("link").first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit project" });
+  await dialog.getByLabel("Name").fill("Renamed");
+  const other = await dialog.getByLabel("Taiga project").locator("option").filter({ hasNotText: "(current)" }).first().innerText();
+  await dialog.getByLabel("Taiga project").selectOption({ label: other });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(first).toContainText("Renamed");
+  await expect(first).toContainText(`Taiga: ${other}`);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { name: "Move a Task" })).toHaveCount(0);
+});

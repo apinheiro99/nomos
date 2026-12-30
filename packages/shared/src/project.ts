@@ -61,13 +61,18 @@ export const ConnectorProject = z.object({ id: z.string(), name: z.string(), sta
   storyStatuses: z.array(ConnectorStatus).optional() });
 export type ConnectorProject = z.infer<typeof ConnectorProject>;
 
+const projectName = z.string().trim().min(1, "Give the project a name").max(60);
 export const NewProject = z.object({
-  name: z.string().trim().min(1, "Give the project a name").max(60),
+  name: projectName,
   /** `template`: NOMOS creates the Connector project too. The others take over one that exists. */
   start: z.enum(["template", "import", "blank"]),
   connectorProject: z.string().default(""),
 }).refine((p) => p.start === "template" || p.connectorProject !== "", { path: ["connectorProject"], message: "Choose a Connector project", when: () => true });
 export type NewProject = z.infer<typeof NewProject>;
+
+/** The name of a project and the Connector project it governs: both can change, nothing else follows. */
+export const ProjectEdit = z.object({ name: projectName, connectorProject: z.string().min(1, "Choose a Connector project") });
+export type ProjectEdit = z.infer<typeof ProjectEdit>;
 
 /** Who a new project starts with. */
 export const emptyDirectory = (): ActorDirectory => ({

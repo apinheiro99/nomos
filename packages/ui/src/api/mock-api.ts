@@ -1,5 +1,5 @@
 import {
-  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, diffWorkflows, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, NEW_TEMPLATE_TEXT, NewTemplate, TemplateChanges, TemplateDraft, freeName, planVersion, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
+  ActorDirectory, AgentLogin, AuditFilter, ConnectorLogin, type DefaultWorkflow, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, bindStates, NewAgentToken, NewProject, ProjectEdit, ProjectTemplate, WorkflowDocument, WorkflowName, Release, compareReleases, released, nextRelease, emptyDirectory, diffWorkflows, firstWorkflow, hasErrors, planActivation, templateDirectory, validateWorkflow, CardTemplates, NEW_TEMPLATE_TEXT, NewTemplate, TemplateChanges, TemplateDraft, freeName, planVersion, latestVersions, resolveDraft, seedLibrary, headings, type TemplateLibrary, type DeletedItem, type TemplateUse,
   type AgentToken, type ApiProblem, type AuditEvent, type Project, type StoredTemplate, type WorkflowVersion,
 } from "@nomos/shared";
 import { ASSIGNED_VARIABLES, WAKE_VARIABLES, type NotificationSettings, type SystemStatus } from "@nomos/shared";
@@ -134,6 +134,8 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       statuses: (projectId) => answer(() => find(projectId).statuses),
       storyStatuses: (projectId) => answer(() => find(projectId).storyStatuses),
       available: () => answer(() => AVAILABLE.filter((a) => ![...data.values()].some((p) => p.project.connectorProject === a.id))),
+      connectorProjects: () => answer(() => [...AVAILABLE, ...[...data.values()].filter((p) => !AVAILABLE.some((a) => a.id === p.project.connectorProject)).map((p) => ({ id: p.project.connectorProject, name: p.project.name, statuses: [] }))]),
+      update: (projectId, change) => answer(() => Object.assign(find(projectId).project, ProjectEdit.parse(change))),
       create: (input, key) => answer(() => once(key, () => {
         const { name, connectorProject, start } = NewProject.parse(input);
         const fromTemplate = start === "template";
