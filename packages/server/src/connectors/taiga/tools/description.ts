@@ -5,6 +5,11 @@ import { descriptionProblem, type DescriptionContract, type DescriptionKind } fr
 export type CardContracts = Partial<Record<DescriptionKind, Contract>>;
 export type Contract = string[] | DescriptionContract | null;
 
+/** What the cards of one Connector project are written with: a project may have chosen its own version. */
+export type ProjectContracts = (connectorProject: number) => Promise<CardContracts>;
+export const contractIn = async (of: ProjectContracts | undefined, kind: DescriptionKind, project: () => number | Promise<number>, fallback: Contract): Promise<Contract> =>
+  (of ? (await of(await project()))[kind] ?? null : fallback);
+
 const NEED = { required: "required, not None", required_allow_none: "required, write None where it does not apply", optional: "optional, may be left out" };
 
 /** The description argument, naming the contract the caller must follow. */

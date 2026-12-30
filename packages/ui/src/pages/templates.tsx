@@ -1,8 +1,8 @@
 import { UsersPopover } from "../components/users-popover.tsx";
-import { headings, latestVersions, compareReleases, type CardTemplates, type TemplateChanges, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
+import { headings, latestVersions, compareReleases, type CardType, type TemplateChanges, type TemplateLibrary, type TemplateVersion } from "@nomos/shared";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { keys, useApi, useLibrary } from "../api/context.ts";
+import { keys, useApi, useLibrary, useProjects } from "../api/context.ts";
 import { ConfirmDialog } from "../components/dialog.tsx";
 import { LiveMarkdown } from "../components/live-markdown.tsx";
 import { Icon } from "../components/icons.tsx";
@@ -12,8 +12,8 @@ import { Button, DeleteButton, Field, Loaded, messageOf } from "../components/ui
 import { PublishBar, VersionStrip, type Level } from "../components/versioning.tsx";
 import { useEscape } from "../components/use-escape.ts";
 import { lineDiff } from "../line-diff.ts";
-import { UseInProjects } from "./use-in-projects.tsx";
-import { useLeaveGuard } from "../router.ts";
+import { ProjectChoice, UseInProjects } from "./use-in-projects.tsx";
+import { useLeaveGuard, useRoute } from "../router.ts";
 
 const REQUIREMENTS = [["required", "Required"], ["required_allow_none", "Required, None allowed"], ["optional", "Optional"]] as const;
 
@@ -22,8 +22,16 @@ const usedBy = (n: number) => (n === 0 ? "Not used" : `Used by ${n}`);
 const KINDS = { artifact: "For moves", description: "For cards" } as const;
 type Requirement = (typeof REQUIREMENTS)[number][0];
 
-/** Null: nothing checks the description of this type of item yet. */
-const CARDS = [["epic", "Epics", false], ["story", "Stories", true], ["task", "Tasks", true], ["issue", "Issues", false]] as const;
+const CARDS = [["epic", "Epics"], ["story", "Stories"], ["task", "Tasks"], ["issue", "Issues"]] as const;
+
+const keyOf = (template: { id: string; version: string } | null) => (template ? `${template.id}@${template.version}` : "");
+
+/** "template@version" the project writes this type of card with ("" is none): its own choice, else the default at its newest version. */
+function cardLine(library: TemplateLibrary, projectId: string, type: CardType): string {
+  const chosen = library.projectCards[projectId]?.find((c) => c.type === type);
+  if (chosen) return keyOf(chosen.template);
+  return keyOf(latestVersions(library.versions).find((t) => t.id === library.cards[type]) ?? null);
+}
 
 export function Templates() {
   const query = useLibrary();
@@ -34,6 +42,9 @@ function Library({ library }: { library: TemplateLibrary }) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
+  const projects = useProjects().data ?? [];
+  const route = useRoute();
+  const project = projects.find((p) => p.id === route.projectId) ?? projects[0];
   const change = useMutation({
     mutationFn: (write: () => Promise<TemplateLibrary>) => write(),
     // A deletion can change workflows too. A preview is never asked again: its key changes with the version it was made from.
@@ -162,7 +173,7 @@ function Library({ library }: { library: TemplateLibrary }) {
             <div className="row library-tools">
               {versions.length > 1 && <select aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Compare</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version} value={v.version}>vs {v.version}</option>)}</select>}
               {older && <Button onClick={() => setCompare("")}>× Stop comparing</Button>}
-              {current.type === "artifact" && <Button onClick={() => unlessDirty(() => setSpreading(true))}>Use in projects</Button>}
+              <Button onClick={() => unlessDirty(() => setSpreading(true))}>Use in projects</Button>
               <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
             </div>
           </div>
@@ -222,17 +233,19 @@ function Library({ library }: { library: TemplateLibrary }) {
       </div>
       <section className="panel by-type" aria-labelledby="by-type-title">
         <h2 id="by-type-title">Card description by type of item</h2>
-        {CARDS.map(([type, label, checked]) => (
-          <label key={type} className={checked ? undefined : "soon-field"} title={checked ? undefined : "Soon"}>
+        {project && CARDS.map(([type, label]) => (
+          <label key={type}>
             <span className="small muted">{label}</span>
-            <select value={library.cards[type] ?? ""} onChange={(e) => { const cards: CardTemplates = { ...library.cards, [type]: e.target.value || null }; change.mutate(() => api.library.setCards(cards)); }}>
-              {newest.filter((t) => checked && t.type === "description").map((t) => <option key={t.id} value={t.id}>{t.name} {t.version}</option>)}
+            <select value={cardLine(library, project.id, type)} onChange={(e) => { const [id, version] = e.target.value.split("@"); change.mutate(() => api.library.setProjectCard(project.id, { type, template: id ? { id, version } : null })); }}>
+              {newest.filter((t) => t.type === "description").flatMap((t) => library.versions.filter((v) => v.id === t.id).sort((a, b) => compareReleases(b.version, a.version))).map((v) => <option key={keyOf(v)} value={keyOf(v)}>{v.name} {v.version}</option>)}
               <option value="">None</option>
             </select>
           </label>
         ))}
       </section>
-      {spreading && <UseInProjects template={current} onClose={() => setSpreading(false)} />}
+      {spreading && (current.type === "artifact"
+        ? <UseInProjects template={current} onClose={() => setSpreading(false)} />
+        : <UseForCards library={library} template={current} onClose={() => setSpreading(false)} />)}
       {deleting && (
         <ConfirmDialog title={deleting === "version" ? `Delete ${current.name} ${current.version}?` : `Delete ${current.name}?`} action={deleting === "version" ? "Delete version" : "Delete template"} disabled={change.isPending || (users.length > 0 && !chosen)} onConfirm={remove} onClose={() => setDeleting(null)}>
           <p>{deleting === "template" ? `The template and ${versions.length === 1 ? "its only version" : `all its ${versions.length} versions`} will be deleted.` : whole ? "This is the only version: the template is deleted too." : "This version will be deleted."}{retention > 0 && ` It can be restored in Config for ${retention} ${retention === 1 ? "day" : "days"}.`}</p>
@@ -254,4 +267,35 @@ function Library({ library }: { library: TemplateLibrary }) {
       )}
     </>
   );
+}
+
+/** The same choice as for the templates of moves: the selected version, for the cards of the chosen projects. */
+function UseForCards({ library, template, onClose }: { library: TemplateLibrary; template: TemplateVersion; onClose: () => void }) {
+  const api = useApi();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const projects = useProjects().data ?? [];
+  const [saving, setSaving] = useState(false);
+  // The type of item this description is for: the line below the library that changes with it.
+  const type = (CARDS.find(([t]) => template.name.toLowerCase() === `${t} description`) ?? CARDS.find(([t]) => library.cards[t] === template.id))?.[0];
+  const rows = projects.map((project) => {
+    const line = type ? cardLine(library, project.id, type) : "";
+    const [id, version] = line.split("@");
+    const name = library.versions.find((v) => v.id === id)?.name;
+    const same = line === keyOf(template);
+    return { project, open: type !== undefined && !same, state: same ? "already uses this version" : id === template.id ? `uses ${version}` : name ? `uses ${name} ${version}` : "uses none" };
+  });
+  const apply = async (ids: string[]) => {
+    setSaving(true);
+    try {
+      for (const id of ids) queries.setQueryData(keys.library, await api.library.setProjectCard(id, { type: type!, template: { id: template.id, version: template.version } }));
+      await queries.invalidateQueries({ queryKey: ["usage"] });
+      toast(`${template.name} ${template.version} now used in ${ids.length} ${ids.length === 1 ? "project" : "projects"}`);
+      onClose();
+    } catch (error) {
+      toast(messageOf(error));
+      setSaving(false);
+    }
+  };
+  return <ProjectChoice template={template} rows={rows} saving={saving} onApply={(ids) => void apply(ids)} onClose={onClose} />;
 }

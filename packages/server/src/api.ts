@@ -69,6 +69,7 @@ export const ROUTES: Route[] = [
   ["GET", /^\/retention$/, 200, (use) => use.retention.get()],
   ["PUT", /^\/retention$/, 200, async (use, { req }) => use.retention.setDays(await readBody(req))],
   ["POST", /^\/deleted-items\/([^/]+)\/restore$/, 200, (use, { params: [key] }) => use.retention.restore(key)],
+  ["PUT", /^\/projects\/([^/]+)\/card-templates$/, 200, async (use, { req, params }) => use.templates.setProjectCard(params[0], await readBody(req))],
   ["PUT", /^\/card-templates$/, 200, async (use, { req }) => use.templates.setCards(await readBody(req))],
   ["GET", /^\/template$/, 200, (use) => use.templates.get()],
   ["PUT", /^\/template$/, 200, async (use, { req }) => {

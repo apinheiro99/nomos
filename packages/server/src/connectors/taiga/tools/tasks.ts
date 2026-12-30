@@ -3,7 +3,7 @@ import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
-import { badDescription, bulkRefused, descriptionField, type CardContracts } from "./description.js";
+import { badDescription, bulkRefused, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
 import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
 
@@ -13,7 +13,7 @@ const sprintConflict = (milestone: number, storyId: number, storyMilestone: numb
   content: [{ type: "text" as const, text: `milestone ${milestone} conflicts with user story ${storyId} (milestone ${storyMilestone ?? "none"}): a linked task inherits the story's Sprint. Update the story's milestone first, or omit milestone.` }],
 });
 
-export function registerTaskTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+export function registerTaskTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts) {
   const sections = contracts.task === undefined ? descriptionContract("task") : contracts.task;
   server.tool(
     "taiga_tasks_list",
@@ -66,7 +66,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
-      const invalid = badDescription("task", params.description, sections);
+      const invalid = badDescription("task", params.description, await contractIn(projectContracts, "task", () => params.project!, sections));
       if (invalid) return invalid;
       // Taiga ignores a milestone that differs from the parent story's (live probe, Issue #67): refuse instead of lying.
       if (params.user_story !== undefined && params.milestone !== undefined) {
@@ -140,7 +140,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
     },
     async ({ id, ...body }) => {
       if (body.description !== undefined) {
-        const invalid = badDescription("task", body.description, sections);
+        const invalid = badDescription("task", body.description, await contractIn(projectContracts, "task", async () => ((await client.get(`/tasks/${id}`)) as { project: number }).project, sections));
         if (invalid) return invalid;
       }
       // Same contract as create (Issue #67, #190): Taiga silently ignores a milestone that differs from the linked story's.

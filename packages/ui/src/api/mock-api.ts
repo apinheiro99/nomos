@@ -54,7 +54,8 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       return found ? [{ templateId: found.id, version: found.version, where }] : [];
     }))),
     ...outside,
-    ...Object.entries(library.cards).flatMap(([type, id]) => (id ? [{ templateId: id, version: null, where: `Card description of ${type === "story" ? "Stories" : `${type[0].toUpperCase()}${type.slice(1)}s`}` }] : [])),
+    ...Object.entries(library.cards).flatMap(([type, id]) => (id && [...data.keys()].some((p) => !library.projectCards[p]?.some((c) => c.type === type)) ? [{ templateId: id, version: null, where: `Card description of ${type === "story" ? "Stories" : `${type[0].toUpperCase()}${type.slice(1)}s`}` }] : [])),
+    ...Object.entries(library.projectCards).flatMap(([projectId, cards]) => cards.flatMap(({ type, template }) => (template ? [{ templateId: template.id, version: template.version, where: `Card description of ${type === "story" ? "Stories" : `${type[0].toUpperCase()}${type.slice(1)}s`} in ${data.get(projectId)?.project.name}` }] : []))),
   ];
   /** Puts `to` wherever one of `gone` was. A workflow that already has `to` keeps one of the two. */
   const replace = (gone: TemplateLibrary["versions"], to: TemplateLibrary["versions"][number]) => {
@@ -216,8 +217,10 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         for (const v of library.versions) if (v.id === id) v.startsRound = startsRound;
         return library;
       }),
-      setCards: (cards) => answer(() => {
-        library.cards = CardTemplates.parse(cards);
+      setProjectCard: (projectId, card) => answer(() => {
+        find(projectId);
+        if (card.template) named(card.template.id, card.template.version);
+        library.projectCards[projectId] = [...(library.projectCards[projectId] ?? []).filter((c) => c.type !== card.type), card];
         return library;
       }),
       remove: (id, version, replacement) => answer(() => {
@@ -226,12 +229,13 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         const kept = library.versions.filter((v) => !gone.includes(v));
         const whole = !kept.some((v) => v.id === id);
         const types = whole ? (Object.keys(library.cards) as (keyof CardTemplates)[]).filter((type) => library.cards[type] === id) : [];
-        const inUse = types.length > 0 || uses().some((u) => u.templateId === id && gone.some((g) => g.version === u.version));
+        const inUse = uses().some((u) => u.templateId === id && (u.version === null ? whole : gone.some((g) => g.version === u.version)));
         const to = replacement && named(replacement.id, replacement.version);
         if (inUse && (!to || gone.includes(to) || to.type !== gone[0].type)) throw problem(409, "template-in-use", "This is in use", "Choose what takes its place.");
         if (to) replace(gone, to);
+        if (to) for (const card of Object.values(library.projectCards).flat()) if (card.template && gone.some((g) => g.id === card.template!.id && g.version === card.template!.version)) card.template = { id: to.id, version: to.version };
         library.versions = kept;
-        for (const type of types) library.cards[type] = to!.id;
+        for (const type of types) library.cards[type] = to?.id ?? null;
         bin(version ? `${gone[0].name} ${version}` : latestVersions(gone)[0].name, version ? "Template version" : "Template", () => {
           if (gone.some((g) => named(g.id, g.version))) throw problem(409, "template-version-taken", "Cannot restore", "That number was published again.");
           library.versions.push(...gone);

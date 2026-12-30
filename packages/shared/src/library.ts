@@ -112,6 +112,12 @@ export function planVersion(latest: TemplateVersion, changes: TemplateChanges) {
 export const CardTemplates = z.object({ epic: z.string().nullable(), story: z.string().nullable(), task: z.string().nullable(), issue: z.string().nullable() });
 export type CardTemplates = z.infer<typeof CardTemplates>;
 
+export const CardType = CardTemplates.keyof();
+export type CardType = z.infer<typeof CardType>;
+/** The template version one project writes a type of card with. Null: none. */
+export const ProjectCard = z.object({ type: CardType, template: z.object({ id: z.string(), version: z.string() }).nullable() });
+export type ProjectCard = z.infer<typeof ProjectCard>;
+
 /** Who uses a template. `version` null: a card type, which follows the template. */
 export const TemplateUse = z.object({ templateId: z.string(), version: z.string().nullable(), where: z.string() });
 export type TemplateUse = z.infer<typeof TemplateUse>;
@@ -121,7 +127,8 @@ export type DeletedItem = z.infer<typeof DeletedItem>;
 export const Retention = z.object({ days: z.number().int().min(0), items: z.array(DeletedItem) });
 export type Retention = z.infer<typeof Retention>;
 
-export const TemplateLibrary = z.object({ versions: z.array(TemplateVersion), cards: CardTemplates });
+/** `cards`: the default of every project; `projectCards`: what a project chose instead, by project id. */
+export const TemplateLibrary = z.object({ versions: z.array(TemplateVersion), cards: CardTemplates, projectCards: z.record(z.string(), z.array(ProjectCard)).default({}) });
 export type TemplateLibrary = z.infer<typeof TemplateLibrary>;
 
 export function seedLibrary(): TemplateLibrary {
@@ -131,5 +138,6 @@ export function seedLibrary(): TemplateLibrary {
       text: sections.map((s) => `**${s}**\n${fieldRules[s]?.instructions ?? ""}`).join("\n\n"),
     })),
     cards: { epic: null, story: "story-description", task: "task-description", issue: null },
+    projectCards: {},
   };
 }

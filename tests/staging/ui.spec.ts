@@ -24,7 +24,7 @@ test.describe("with a real Taiga", () => {
 
   test("Taiga is connected from Connectors, one project is imported and another is born from the template, both activated and in the history", async ({ page }) => {
     // Two projects, one of them created in Taiga: alone it takes most of the default 30 seconds.
-    test.setTimeout(120_000);
+    test.setTimeout(300_000);
     const name = `E2E ${process.env.NOMOS_E2E_PROJECT}`;
     await page.goto("/#/connectors");
     const taiga = page.getByRole("region", { name: "Connector: Taiga" });
@@ -96,6 +96,8 @@ test.describe("with a real Taiga", () => {
     const made = await page.request.post(`/api/v1/projects/${project.id}/workflow-versions`, { headers, data: { document: inForce.document, basedOn: inForce.number } });
     expect(made.ok(), await made.text()).toBe(true);
     await page.goto(`/#/workflow/${project.id}/${(await made.json() as { number: number }).number}`);
+    // A hash change keeps the list the app already read: the draft made outside it needs a reload.
+    await page.reload();
     await page.getByLabel("State To Do", { exact: true }).click();
     await panel.getByRole("button", { name: "Use To Do" }).click();
     await expect(panel.getByRole("button", { name: "Use To Do" })).toHaveCount(0);
@@ -134,6 +136,36 @@ test.describe("with a real Taiga", () => {
     await expect(use.getByRole("checkbox", { name: "All" })).toBeDisabled();
     await use.getByRole("button", { name: "Cancel" }).click();
     await page.goto("/#/projects");
+
+    // Card description per project. Issues is used because no other step writes one. The library stays between pipelines.
+    type Versions = { versions: { id: string; name: string; version: string }[] };
+    const read = async () => (await (await page.request.get("/api/v1/templates", { headers })).json() as Versions).versions.filter((v) => v.name === "Issue description");
+    if ((await read()).length === 0) expect((await page.request.post("/api/v1/templates", { headers, data: { name: "Issue description", type: "description" } })).status()).toBe(201);
+    const [first] = await read();
+    const base = (await read()).map((v) => v.version).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1)!;
+    const next = await page.request.post(`/api/v1/templates/${first.id}/versions`, { headers, data: { baseVersion: base, text: `**Goal**\nSay why in ${name}.`, requirements: { Goal: "required" } } });
+    expect(next.status(), await next.text()).toBe(201);
+    const wanted = `Issue description ${(await next.json() as { version: string }).version}`;
+    await page.goto("/#/templates");
+    await page.reload();
+    await page.getByRole("button", { name: "Issue description", exact: true }).click();
+    await page.getByRole("button", { name: "Use in projects" }).click();
+    const cards = page.getByRole("dialog", { name: `Use ${wanted} in projects` });
+    await cards.getByRole("checkbox", { name: "All" }).check();
+    await cards.getByRole("button", { name: "Apply" }).click();
+    await expect(cards).toHaveCount(0, { timeout: 30_000 });
+    const chooser = page.getByRole("navigation", { name: "Main" }).getByRole("combobox", { name: "Project" });
+    const line = page.getByRole("region", { name: "Card description by type of item" }).getByRole("combobox", { name: "Issues" });
+    const shows = async (projectName: string, text: string) => {
+      await chooser.selectOption({ label: projectName });
+      await expect(line.locator("option:checked")).toHaveText(text);
+    };
+    await shows(name, wanted);
+    await shows(`${name} born`, wanted);
+    await line.selectOption({ label: "None" });
+    await expect(line).toHaveValue("");
+    await shows(name, wanted);
+    await shows(`${name} born`, "None");
 
     // A click on the name renames the project and links it to another Taiga project, shown by name; then both are put back.
     await page.goto("/#/projects");

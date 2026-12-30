@@ -1,5 +1,5 @@
 import type {
-  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, ProjectEdit, Project,
+  ActivationPlan, ActorDirectory, Retention, TemplateUse, ProjectCard, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, ProjectEdit, Project,
   NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -55,7 +55,7 @@ export interface NomosApi {
     preview(id: string, changes: TemplateChanges): Promise<{ version: string; level: NonNullable<TemplateChanges["level"]> }>;
     revise(id: string, changes: TemplateChanges): Promise<TemplateVersion>;
     setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
-    setCards(cards: CardTemplates): Promise<TemplateLibrary>;
+    setProjectCard(projectId: string, card: ProjectCard): Promise<TemplateLibrary>;
     /** One version, or the whole template. */
     /** `replacement` takes the place of what is deleted wherever it is used. */
     remove(id: string, version?: string, replacement?: Replacement): Promise<TemplateLibrary>;

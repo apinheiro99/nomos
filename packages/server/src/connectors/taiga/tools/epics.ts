@@ -3,10 +3,10 @@ import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
-import { badDescription, bulkRefused, chosenDescriptionField, descriptionField, type CardContracts } from "./description.js";
+import { badDescription, bulkRefused, chosenDescriptionField, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
 
-export function registerEpicTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+export function registerEpicTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts) {
   const contract = contracts.epic ?? null;
   const storyContract = contracts.story === undefined ? descriptionContract("story") : contracts.story;
   server.tool(
@@ -43,7 +43,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient, contra
       epics_order: z.number().optional().describe("Epic order"),
     },
     async (params) => {
-      const invalid = badDescription("epic", params.description ?? "", contract);
+      const invalid = badDescription("epic", params.description ?? "", await contractIn(projectContracts, "epic", () => params.project!, contract));
       if (invalid) return invalid;
       const data = await withUuid(client, "epic", await client.post("/epics", params));
       return {
@@ -104,7 +104,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient, contra
     },
     async ({ id, ...body }) => {
       if (body.description !== undefined) {
-        const invalid = badDescription("epic", body.description, contract);
+        const invalid = badDescription("epic", body.description, await contractIn(projectContracts, "epic", async () => ((await client.get(`/epics/${id}`)) as { project: number }).project, contract));
         if (invalid) return invalid;
       }
       // Issue #207: Taiga accepts a stale Epic version and applies the change, so the check is done here.

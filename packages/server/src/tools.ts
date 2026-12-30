@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, ProjectCard, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -148,6 +148,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   setting("nomos_delete_template", "Delete one version of a template, or the whole template when version is left out. It can be restored while retention keeps it. A template in use needs a replacement.",
     { id: z.string(), version: z.string().optional(), replacement: z.object({ id: z.string(), version: z.string() }).optional() }, (a) => templates.remove(a.id as string, a.version as string | undefined, a.replacement));
   setting("nomos_set_card_templates", "Choose the description template of each card type. null: none.", { cards: CardTemplates }, (a) => templates.setCards(a.cards));
+  setting("nomos_set_project_card_template", "Choose the template version one project writes a type of card with. template null: none.", { project_id, ...ProjectCard.shape }, (a) => templates.setProjectCard(a.project_id as string, { type: a.type, template: a.template }));
   setting("nomos_save_project_template", "Replace the template new projects are created with. It fails if it changed after the revision you read.",
     { revision: version.describe("Revision you read"), template: ProjectTemplate }, (a) => templates.save(a.template, a.revision as number));
   setting("nomos_set_retention", "Set for how many days deleted items are kept.", { days: z.number().int().min(0).max(3650) }, (a) => retention.setDays({ days: a.days }));

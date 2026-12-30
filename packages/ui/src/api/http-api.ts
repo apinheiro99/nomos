@@ -46,7 +46,7 @@ export function createHttpApi(origin = ""): NomosApi {
       preview: (id, changes) => call(z.object({ version: z.string(), level: z.enum(["patch", "minor", "major"]) }), `/templates/${encodeURIComponent(id)}/preview`, { method: "POST", body: changes }),
       revise: (id, changes) => call(TemplateVersion, `/templates/${encodeURIComponent(id)}/versions`, { method: "POST", body: changes }),
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
-      setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
+      setProjectCard: (projectId, card) => call(TemplateLibrary, `/projects/${projectId}/card-templates`, { method: "PUT", body: card }),
       remove: (id, version, replacement) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE", body: { replacement } }),
     },
     notifications: {

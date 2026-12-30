@@ -28,7 +28,6 @@ export function UseInProjects({ template, onClose }: { template: TemplateVersion
     const version = versions[i]?.data?.find((v) => v.status === "active");
     return version ? [{ project, version }] : [];
   });
-  const [chosen, setChosen] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const rows = inForce.map(({ project, version }) => {
     const uses = usesOf(version.document, template);
@@ -36,9 +35,8 @@ export function UseInProjects({ template, onClose }: { template: TemplateVersion
     const state = !uses.length ? "does not use this template" : !old.length ? "already uses this version" : `uses ${[...new Set(old.map((u) => u.version))].join(", ")}`;
     return { project, version, state, open: old.length > 0 };
   });
-  const open = rows.filter((r) => r.open);
-  const selected = open.filter((r) => chosen.includes(r.project.id));
-  const apply = async () => {
+  const apply = async (ids: string[]) => {
+    const selected = rows.filter((r) => ids.includes(r.project.id));
     setSaving(true);
     try {
       for (const { project, version } of selected) {
@@ -61,18 +59,28 @@ export function UseInProjects({ template, onClose }: { template: TemplateVersion
       setSaving(false);
     }
   };
+  return <ProjectChoice template={template} rows={rows} note="Each chosen project gets a new workflow version, already in force." saving={saving} onApply={(ids) => void apply(ids)} onClose={onClose} />;
+}
+
+export interface Row { project: Project; open: boolean; state: string }
+
+/** The list of projects both kinds of template are put in: those already on the version cannot be chosen. */
+export function ProjectChoice({ template, rows, note, saving, onApply, onClose }: { template: TemplateVersion; rows: Row[]; note?: string; saving: boolean; onApply: (projectIds: string[]) => void; onClose: () => void }) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const open = rows.filter((r) => r.open);
+  const selected = open.filter((r) => chosen.includes(r.project.id)).map((r) => r.project.id);
   return (
     <Dialog title={`Use ${template.name} ${template.version} in projects`} onClose={onClose}>
       <div className="body">
         <fieldset className="stack">
           <legend>Projects</legend>
           <label className="check"><input type="checkbox" disabled={open.length === 0} checked={open.length > 0 && selected.length === open.length} onChange={(e) => setChosen(e.target.checked ? open.map((r) => r.project.id) : [])} />All</label>
-          {rows.map((r) => <label key={r.project.id} className="check"><input type="checkbox" disabled={!r.open} checked={r.open && chosen.includes(r.project.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, r.project.id] : chosen.filter((id) => id !== r.project.id))} />{r.project.name}<span className="muted small">{r.state}</span></label>)}
+          {rows.map((r) => <label key={r.project.id} className="check"><input type="checkbox" disabled={!r.open} checked={selected.includes(r.project.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, r.project.id] : chosen.filter((id) => id !== r.project.id))} />{r.project.name}<span className="muted small">{r.state}</span></label>)}
         </fieldset>
-        <p className="muted small">Each chosen project gets a new workflow version, already in force.</p>
+        {note && <p className="muted small">{note}</p>}
         <footer>
           <Button onClick={onClose}>Cancel</Button>
-          <Button weight="primary" disabled={saving || selected.length === 0} onClick={() => void apply()}>Apply</Button>
+          <Button weight="primary" disabled={saving || selected.length === 0} onClick={() => onApply(selected)}>Apply</Button>
         </footer>
       </div>
     </Dialog>

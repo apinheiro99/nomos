@@ -464,7 +464,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
     /** The sections every card of the project is written with. Read before creating a card. */
     async contract(projectId: string) {
       const { number } = await load(projectId);
-      const { task, story } = await templates.cardContracts();
+      const { task, story } = await templates.cardContracts(projectId);
       return {
         workflowVersion: number, sections: task?.sections ?? [], storySections: story?.sections ?? [],
         fieldRules: task?.fieldRules, agentInstructions: task?.agentInstructions, storyFieldRules: story?.fieldRules, storyAgentInstructions: story?.agentInstructions,
@@ -484,7 +484,7 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const text = starts && comments.find((c) => c.includes(`Artifact: ${starts.id}`));
       return {
         item, subject: task.subject, state: state.name, owner: task.owner === null ? null : directory.actors.find((a) => a.account === task.owner)?.name ?? task.owner, version: task.version, workflowVersion: number,
-        card: { sections: [], ...(await templates.cardContracts()).task, description },
+        card: { sections: [], ...(await templates.cardContracts(projectId)).task, description },
         artifacts: destinationsOf(document, state.id).flatMap((to) => {
           const model = requiredArtifact(document, document.transitions.find((t) => t.from === state.id && t.to === to.id)!);
           return model ? [{ to: to.name, ...asked(model) }] : [];
