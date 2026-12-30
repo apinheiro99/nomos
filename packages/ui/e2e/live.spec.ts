@@ -1,12 +1,12 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page, type Route } from "@playwright/test";
 import { createMockApi } from "../src/api/mock-api.ts";
 import { ApiError, type NomosApi } from "../src/api/nomos-api.ts";
 
-/** Same rule as support.ts (no console errors), except the 412 that these tests provoke on purpose. */
+/** Same rule as support.ts (no console errors), except the 412 and 502 that these tests provoke on purpose. */
 const test = base.extend<{ cleanConsole: void }>({
   cleanConsole: [async ({ page }, use) => {
     const errors: string[] = [];
-    page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("412")) errors.push(m.text()); });
+    page.on("console", (m) => { if (m.type() === "error" && !/412|502/.test(m.text())) errors.push(m.text()); });
     page.on("pageerror", (e) => errors.push(e.message));
     await use();
     expect(errors).toEqual([]);
@@ -33,7 +33,8 @@ async function serve(page: Page, mock: NomosApi, configured = true) {
       let json: unknown;
       if (path === "/projects") json = post ? await mock.projects.create(body as never, key) : await mock.projects.list();
       else if (path === "/default-workflow") json = await mock.workflows.getDefault();
-      else if (path === "/connector-projects") json = await mock.projects.available();
+      else if (path === "/connector-projects") json = url.searchParams.has("all") ? await mock.projects.connectorProjects() : await mock.projects.available();
+      else if (path === `/projects/${id}` && request.method() === "PATCH") json = await mock.projects.update(id, body as never);
       else if (path === "/connector") json = await mock.system.connect(body as never);
       else if (path === "/agents" && post) json = await mock.agents.create((body as { name: string }).name, (body as { password: string }).password);
       else if (path === "/system") json = await mock.system.status();
@@ -218,4 +219,42 @@ test("An existing project with the Connector down never opens the guide", async 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("region", { name: "First run setup" })).toHaveCount(0);
+});
+
+test("the Taiga project chosen for a project stays after a reload, and a failing or vanished one changes nothing", async ({ page }) => {
+  const mock = createMockApi("normal");
+  await serve(page, mock);
+  const before = (await mock.projects.list())[0];
+  const all = await mock.projects.connectorProjects();
+  const dialog = page.getByRole("dialog", { name: "Edit project" });
+  const open = async () => {
+    await page.goto("/#/projects");
+    await page.reload();
+    await page.getByRole("main").getByRole("list").first().getByRole("listitem").first().getByRole("link").first().click();
+  };
+
+  // Taiga does not answer: the dialog says so and offers nothing to save.
+  const answers = mock.projects.connectorProjects;
+  mock.projects.connectorProjects = () => Promise.reject(new ApiError({ type: "about:blank", title: "Taiga did not answer", status: 502, code: "connector-unavailable", detail: "Try again.", request_id: "e2e" }));
+  await open();
+  await expect(dialog.getByText("Taiga did not answer")).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByRole("button", { name: "Save" })).toHaveCount(0);
+  mock.projects.connectorProjects = answers;
+
+  // The one in use is gone from Taiga, and nothing else is there: it stays chosen until somebody picks another.
+  const gone = (route: Route) => route.fulfill({ json: [] });
+  await page.route("**/api/v1/connector-projects**", gone);
+  await open();
+  await expect(dialog.getByLabel("Taiga project").locator("option:checked")).toHaveText("Project no longer exists in Taiga (current)");
+  await page.unroute("**/api/v1/connector-projects**", gone);
+
+  const taken = (await mock.projects.list()).map((p) => p.connectorProject);
+  const free = all.find((c) => !taken.includes(c.id))!;
+  await open();
+  await dialog.getByLabel("Taiga project").selectOption(free.id);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await mock.projects.list())[0]).toEqual({ ...before, connectorProject: free.id });
+  await open();
+  await expect(dialog.getByLabel("Taiga project").locator("option:checked")).toHaveText(`${free.name} (current)`);
 });
