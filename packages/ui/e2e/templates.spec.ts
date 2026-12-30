@@ -552,3 +552,37 @@ test("#200: comparing equal settings says so", async ({ page }) => {
   await expect(changes(page)).toContainText("Field rules and Agent Instructions are the same.");
   await expect(changes(page).getByRole("listitem")).toHaveCount(0);
 });
+
+test("#254: Use in projects puts the selected version in force wherever the template is used, once", async ({ page }) => {
+  // A move of the workflow in force asks for the template, at the version of today.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
+  // The screen opens on the draft of the example data: go to the version in force.
+  await page.getByRole("button", { name: /^1\.1\.0 latest$/ }).click();
+  await page.locator(".react-flow").getByLabel("Transition To Do to In Progress", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const inspector = page.getByRole("region", { name: "Inspector" });
+  await expect(inspector.getByRole("button", { name: "Delete Transition" })).toBeVisible();
+  const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
+  await require.locator("summary").click();
+  await require.getByRole("button", { name: "Template", exact: true }).click();
+  await inspector.getByRole("combobox", { name: "Template" }).selectOption({ label: "Story Readiness" });
+  await page.getByRole("button", { name: /^Update \d/ }).click();
+  await expect(page.getByText("is in force with your changes")).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Templates" }).click();
+  await pick(page, "Story Readiness");
+  await openText(page);
+  await toEnd(page);
+  await page.keyboard.type(" Say why.");
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
+  await page.getByRole("button", { name: "Use in projects" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Use Story Readiness \d+\.\d+\.\d+ in projects$/ });
+  const all = dialog.getByRole("checkbox", { name: "All" });
+  await all.check();
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText(/New workflow version in force with Story Readiness/)).toBeVisible();
+  await page.getByRole("button", { name: "Use in projects" }).click();
+  await expect(all).toBeDisabled();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(dialog.getByText("already uses this version").first()).toBeVisible();
+});

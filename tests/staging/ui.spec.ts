@@ -106,6 +106,35 @@ test.describe("with a real Taiga", () => {
     await page.getByRole("button", { name: "State", exact: true }).click();
     await expect.poll(async () => panel.getByLabel("Status in Taiga").locator("option").count()).toBeGreaterThan(1);
 
+    // "Use in projects": a template the workflow in force asks for gets a newer version, and one click puts it there.
+    const spread = `${name} spread`;
+    const made2 = await page.request.post("/api/v1/templates", { headers, data: { name: spread, type: "artifact" } });
+    expect(made2.status(), await made2.text()).toBe(201);
+    const { id: spreadId } = await made2.json() as { id: string };
+    await page.goto(`/#/workflow/${project.id}/${(inForce as unknown as { number: number }).number}`);
+    await page.getByLabel(/^Transition /).first().focus();
+    await page.keyboard.press("Enter");
+    const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
+    await require.locator("summary").click();
+    await require.getByRole("button", { name: "Template", exact: true }).click();
+    await panel.getByRole("combobox", { name: "Template" }).last().selectOption({ label: spread });
+    await page.getByRole("button", { name: /^Update / }).click();
+    await expect(page.getByText("is in force with your changes")).toBeVisible();
+    const newer = await page.request.post(`/api/v1/templates/${spreadId}/versions`, { headers, data: { baseVersion: "1.0.0", text: "**Goal**\nSay why.", requirements: { Goal: "required" } } });
+    expect(newer.status(), await newer.text()).toBe(201);
+    await page.goto("/#/templates");
+    await page.getByRole("button", { name: spread, exact: true }).click();
+    await page.getByRole("button", { name: "Use in projects" }).click();
+    const use = page.getByRole("dialog", { name: new RegExp(`^Use ${spread} .* in projects$`) });
+    await use.getByRole("checkbox", { name: "All" }).check();
+    await use.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByText(`New workflow version in force with ${spread}`)).toBeVisible();
+    await page.getByRole("button", { name: "Use in projects" }).click();
+    await expect(use.getByText("already uses this version")).toHaveCount(1);
+    await expect(use.getByRole("checkbox", { name: "All" })).toBeDisabled();
+    await use.getByRole("button", { name: "Cancel" }).click();
+    await page.goto("/#/projects");
+
     // A click on the name renames the project and links it to another Taiga project, shown by name; then both are put back.
     await page.goto("/#/projects");
     const edit = page.getByRole("dialog", { name: "Edit project" });

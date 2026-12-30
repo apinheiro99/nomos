@@ -56,6 +56,7 @@ export function VersionBar({ project, current, document, saved, onOpen, pending 
       const published = await api.workflows.publish(project.id, draft.number, release, draft.revision);
       // Changes to the version in force go into force with their new version.
       if (pending) await api.activations.activate(project.id, { version: published.number, revision: published.revision }, newId());
+      else await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
       pending?.published();
       onOpen(published.number);
       // After the new version is open: the old view would take itself for a draft and save it.

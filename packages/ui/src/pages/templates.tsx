@@ -12,6 +12,7 @@ import { Button, DeleteButton, Field, Loaded, messageOf } from "../components/ui
 import { PublishBar, VersionStrip, type Level } from "../components/versioning.tsx";
 import { useEscape } from "../components/use-escape.ts";
 import { lineDiff } from "../line-diff.ts";
+import { UseInProjects } from "./use-in-projects.tsx";
 import { useLeaveGuard } from "../router.ts";
 
 const REQUIREMENTS = [["required", "Required"], ["required_allow_none", "Required, None allowed"], ["optional", "Optional"]] as const;
@@ -92,6 +93,7 @@ function Library({ library }: { library: TemplateLibrary }) {
   /** What is being deleted: one version of the open template, or the whole of it. */
   const [deleting, setDeleting] = useState<"version" | "template" | null>(null);
   const [replacement, setReplacement] = useState("");
+  const [spreading, setSpreading] = useState(false);
   const uses = useQuery({ queryKey: ["usage"], queryFn: () => api.usage.list(), staleTime: 0 }).data ?? [];
   const retention = useQuery({ queryKey: ["retention"], queryFn: async () => await api.retention.get(), staleTime: 0 }).data?.days ?? 0;
   const usersOf = (templateId: string, version?: string) => [...new Set(uses.filter((u) => u.templateId === templateId && (version === undefined || u.version === version)).map((u) => u.where))];
@@ -160,6 +162,7 @@ function Library({ library }: { library: TemplateLibrary }) {
             <div className="row library-tools">
               {versions.length > 1 && <select aria-label="Compare with" value={compare} onChange={(e) => setCompare(e.target.value)}><option value="">Compare</option>{versions.filter((v) => v.version !== current.version).map((v) => <option key={v.version} value={v.version}>vs {v.version}</option>)}</select>}
               {older && <Button onClick={() => setCompare("")}>× Stop comparing</Button>}
+              {current.type === "artifact" && <Button onClick={() => unlessDirty(() => setSpreading(true))}>Use in projects</Button>}
               <Button className="icon-button" aria-label="Copy as new template" title="Copy as new template" onClick={() => unlessDirty(() => create(current.type, current))}><Icon name="copy" /></Button>
             </div>
           </div>
@@ -229,6 +232,7 @@ function Library({ library }: { library: TemplateLibrary }) {
           </label>
         ))}
       </section>
+      {spreading && <UseInProjects template={current} onClose={() => setSpreading(false)} />}
       {deleting && (
         <ConfirmDialog title={deleting === "version" ? `Delete ${current.name} ${current.version}?` : `Delete ${current.name}?`} action={deleting === "version" ? "Delete version" : "Delete template"} disabled={change.isPending || (users.length > 0 && !chosen)} onConfirm={remove} onClose={() => setDeleting(null)}>
           <p>{deleting === "template" ? `The template and ${versions.length === 1 ? "its only version" : `all its ${versions.length} versions`} will be deleted.` : whole ? "This is the only version: the template is deleted too." : "This version will be deleted."}{retention > 0 && ` It can be restored in Config for ${retention} ${retention === 1 ? "day" : "days"}.`}</p>
