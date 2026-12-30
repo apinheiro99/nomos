@@ -7,7 +7,7 @@ import { useSaving } from "../components/saving.tsx";
 import { Icon } from "../components/icons.tsx";
 import { HeldBanner } from "../components/rules.tsx";
 import { useToast } from "../components/toast.tsx";
-import { Badge, Button, ToggleButton, messageOf } from "../components/ui.tsx";
+import { Badge, Button, messageOf } from "../components/ui.tsx";
 import { newId } from "../new-id.ts";
 import { WorkflowCanvas } from "./canvas/workflow-canvas.tsx";
 import { DraftSaver, type SaveStatus } from "./draft-saver.ts";
@@ -48,13 +48,12 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const versions = useVersions(project.id).data ?? [opened];
   const statuses = useStatuses(project.id);
   const storyStatuses = useStoryStatuses(project.id);
-  // The version in force is changed only between Edit on and Edit off.
+  const flowStatuses = flow === "story" ? storyStatuses : statuses;
   const bufferKey = project.id;
   const [buffer] = useState(() => {
     const kept = buffers.get(bufferKey);
     return kept && kept.number === opened.number && opened.number === project.activeVersion ? kept : null;
   });
-  const [editing, setEditing] = useState(buffer !== null);
   const [refused, setRefused] = useState<{ message: string; stale: boolean } | null>(null);
   const [base, setBase] = useState(buffer?.revision ?? opened.revision);
   const [history, dispatch] = useReducer(editorReducer, buffer?.document ?? opened.document, startHistory);
@@ -85,28 +84,27 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   }, [api, project.id]);
 
   const inForce = save.version.number === project.activeVersion;
-  const locked = inForce && !editing;
-  // Read by the keyboard shortcuts, which are set up once.
-  const lockedNow = useRef(locked);
-  useEffect(() => { lockedNow.current = locked; });
+  // The version in force is never saved by itself: its changes wait for Update or Publish.
+  const dirty = inForce && JSON.stringify(document) !== JSON.stringify(save.version.document);
   useEffect(() => { if (!inForce) saver.current?.push(document); }, [document, inForce]);
   useEffect(() => {
-    if (editing) buffers.set(bufferKey, { number: save.version.number, revision: base, document });
-  }, [editing, document, base, bufferKey, save.version.number]);
+    if (dirty) buffers.set(bufferKey, { number: save.version.number, revision: base, document });
+    else { buffers.delete(bufferKey); setBase(save.version.revision); }
+  }, [dirty, document, base, bufferKey, save.version.number, save.version.revision]);
   const taken = useRef<WorkflowVersion | null>(null);
   useEffect(() => {
     // The person's own activation also changes `opened`, while its dialog is still open: the view is replaced there.
-    if (editing || save.status !== "saved" || !isNewer(opened, save.version) || taken.current === opened || window.document.querySelector("dialog[open]")) return;
+    if (dirty || save.status !== "saved" || !isNewer(opened, save.version) || taken.current === opened || window.document.querySelector("dialog[open]")) return;
     taken.current = opened;
     onReload();
     toast("Updated with a change made elsewhere");
-  }, [editing, opened, save, onReload, toast]);
+  }, [dirty, opened, save, onReload, toast]);
   useEffect(() => {
     // On the window: an undo can remove the focused control, and the next one must still work.
     const shortcuts = (e: globalThis.KeyboardEvent) => {
       const typing = e.target instanceof HTMLInputElement && e.target.type === "text";
       const key = e.key.toLowerCase();
-      if (!(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y") || typing || lockedNow.current || window.document.querySelector("dialog[open]")) return;
+      if (!(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y") || typing || window.document.querySelector("dialog[open]")) return;
       e.preventDefault();
       dispatch({ type: key === "y" || e.shiftKey ? "redo" : "undo" });
     };
@@ -134,10 +132,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const own = new Set(document.states.filter((s) => s.itemType === flow).map((s) => s.id));
   /** What the canvas and the panel show: the States and Transitions of the open flow. */
   const visible = { ...document, states: document.states.filter((s) => own.has(s.id)), transitions: document.transitions.filter((t) => own.has(t.from)) };
-  const edit = (e: Edit) => {
-    if (!locked) { setRefused(null); return dispatch(e); }
-    if (e.type !== "move-states") toast("Switch Edit on to change the version in force");
-  };
+  const edit = (e: Edit) => { setRefused(null); dispatch(e); };
   const addState = (at: { x: number; y: number }) => {
     const id = newId();
     edit({ type: "add-state", itemType: flow === "story" ? "story" : "task", id, ...at });
@@ -174,7 +169,6 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const marks = (transitionId: string, guard: boolean) => planned.filter((p) => p.transitionId === transitionId && guard === (p.item.slot === "guard")).map((p) => ({ id: p.key, pill: p.item.name, version: 1, params: {} }));
   const drawn = { ...visible, transitions: visible.transitions.map((t) => ({ ...t, guards: [...t.guards, ...marks(t.id, true)], effects: [...t.effects, ...marks(t.id, false)] })) };
   const requestDelete = () => {
-    if (locked) return toast("Switch Edit on to change the version in force");
     if (selected?.type === "transition") edit({ type: "remove-transition", id: selected.id });
     else if (selected) setDeleting(selected.id);
   };
@@ -188,10 +182,8 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const errors = problems.filter((p) => p.severity === "error").length;
   const name = versionName(project, releaseOf(save.version, versions));
   const release = `v${releaseOf(save.version, versions)}`;
-  const close = () => { buffers.delete(bufferKey); setEditing(false); setRefused(null); };
-  const toggle = async () => {
-    if (!editing) { setBase(save.version.revision); return setEditing(true); }
-    if (JSON.stringify(document) === JSON.stringify(save.version.document)) return close();
+  const close = () => { buffers.delete(bufferKey); setRefused(null); };
+  const update = async () => {
     if (errors > 0) {
       setTab("problems");
       return setRefused({ message: `Not saved: fix the ${errors === 1 ? "error" : `${errors} errors`} under Problems. ${release} stays in force as it was.`, stale: false });
@@ -212,20 +204,19 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
       <div className="flowbar">
         <Tabs label="Flows" panel={undefined} current={flow} onChange={(f) => { onFlow(f); setSelection(null); setHeld(null); }} tabs={FLOW_TABS} />
         <div className="history">
-          {inForce && <ToggleButton pressed={editing} onClick={() => void toggle()}>Edit</ToggleButton>}
-          {inForce && editing && <Button weight="tertiary" onClick={() => { close(); onReload(); }}>Cancel</Button>}
-          <Button className="icon-button" weight="tertiary" aria-label="Undo" title="Undo" disabled={locked || history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" /></Button>
-          <Button className="icon-button" weight="tertiary" aria-label="Redo" title="Redo" disabled={locked || history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" /></Button>
+          {dirty && <Button weight="tertiary" onClick={() => { close(); onReload(); }}>Cancel</Button>}
+          <Button className="icon-button" weight="tertiary" aria-label="Undo" title="Undo" disabled={history.past.length === 0} onClick={() => dispatch({ type: "undo" })}><Icon name="undo" /></Button>
+          <Button className="icon-button" weight="tertiary" aria-label="Redo" title="Redo" disabled={history.future.length === 0} onClick={() => dispatch({ type: "redo" })}><Icon name="redo" /></Button>
           <Button onClick={() => setTab("simulation")}>Simulate</Button>
           <SaveProblem status={save.status} />
           <span className="sr-only">{versionName(project, releaseOf(save.version, versions))}</span>
         </div>
-        <VersionBar project={project} current={save.version} document={document} saved={save.status === "saved" && !editing} onOpen={onOpen} />
+        <VersionBar project={project} current={save.version} document={document} saved={save.status === "saved" && !dirty} onOpen={onOpen} pending={dirty ? { update: () => void update(), published: close } : undefined} />
       </div>
-        {editing && inForce && !refused && (
+        {dirty && !refused && (
           <div className="banner quiet" role="status">
             <Icon name="warning" />
-            <div>Editing {release}. Nothing changes in force until you switch Edit off.</div>
+            <div>{release} is in force and you changed it: update it, or publish a new version.</div>
           </div>
         )}
         {refused && (
@@ -255,11 +246,9 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
         <PlannedBoard key={flow} document={document} type={flow} />
       ) : <>
       <div className="workbench">
-        <fieldset className="lock" disabled={locked}>
         <PaletteSide>
         <Palette capabilities={project.capabilities} stories={flow === "story"} onAddState={() => addState(freeSpot(visible))} onAddPill={addPillToSelected} />
         </PaletteSide>
-        </fieldset>
         <div className="stage">
         {held && <HeldBanner kind={held.kind} name={held.name} onCancel={() => setHeld(null)} />}
         <WorkflowCanvas key={flow}
@@ -272,7 +261,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
           }}
         />
         </div>
-        <fieldset className="lock" disabled={locked}><Inspector document={visible} project={project} statuses={statuses.data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} planned={planned} onDropPlanned={(key) => setPlanned((all) => all.filter((p) => p.key !== key))} /></fieldset>
+        <Inspector document={visible} project={project} statuses={flowStatuses.data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} planned={planned} onDropPlanned={(key) => setPlanned((all) => all.filter((p) => p.key !== key))} />
       </div>
 
       <section className="drawer" aria-label="Checks">

@@ -78,6 +78,34 @@ test.describe("with a real Taiga", () => {
     for (const status of ["To Do", "Request", "Validation", "Human Decision", "Cancelled"]) await expect(page.getByLabel(`State ${status}`, { exact: true })).toBeVisible();
     await publishAndActivate(page);
 
+    // No Edit switch: the version in force is changed at once, and only Update makes it count.
+    await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+    await page.getByLabel("State To Do", { exact: true }).click();
+    const panel = page.getByRole("region", { name: "Inspector" });
+    await panel.getByLabel("Color").fill("#123456");
+    await expect(page.getByRole("button", { name: /^Publish / })).toBeEnabled();
+    await page.getByRole("button", { name: "Update 1.0.0" }).click();
+    await expect(page.getByText("is in force with your changes")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Update 1.0.0" })).toHaveCount(0);
+
+    // A column that is gone offers the Taiga status of the same name. The draft that has one is made through the API.
+    const headers = { origin: process.env.NOMOS_STAGING_URL! };
+    const project = (await (await page.request.get("/api/v1/projects", { headers })).json() as { id: string; name: string }[]).find((p) => p.name === `${name} born`)!;
+    const [inForce] = await (await page.request.get(`/api/v1/projects/${project.id}/workflow-versions`, { headers })).json() as { number: number; document: { states: { name: string; connectorStatus: string | null }[] } }[];
+    inForce.document.states.find((st) => st.name === "To Do")!.connectorStatus = "999999999";
+    const made = await page.request.post(`/api/v1/projects/${project.id}/workflow-versions`, { headers, data: { document: inForce.document, basedOn: inForce.number } });
+    expect(made.ok(), await made.text()).toBe(true);
+    await page.goto(`/#/workflow/${project.id}/${(await made.json() as { number: number }).number}`);
+    await page.getByLabel("State To Do", { exact: true }).click();
+    await panel.getByRole("button", { name: "Use To Do" }).click();
+    await expect(panel.getByRole("button", { name: "Use To Do" })).toHaveCount(0);
+    await expect(panel.getByLabel("Status in Taiga").locator("option:checked")).toHaveText("To Do");
+
+    // Stories map to the Story statuses of Taiga.
+    await page.getByRole("tab", { name: "Stories" }).click();
+    await page.getByRole("button", { name: "State", exact: true }).click();
+    await expect.poll(async () => panel.getByLabel("Status in Taiga").locator("option").count()).toBeGreaterThan(1);
+
     // A click on the name renames the project and links it to another Taiga project, shown by name; then both are put back.
     await page.goto("/#/projects");
     const edit = page.getByRole("dialog", { name: "Edit project" });
