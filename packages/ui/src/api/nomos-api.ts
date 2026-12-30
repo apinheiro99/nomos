@@ -1,3 +1,4 @@
+import type { GovernedItem } from "@nomos/shared";
 import type {
   ActivationPlan, ActorDirectory, Retention, TemplateUse, ProjectCard, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, ProjectEdit, Project,
   NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
@@ -27,9 +28,7 @@ export interface NomosApi {
   projects: {
     list(): Promise<Project[]>;
     /** What the Connector has right now. Rejects with 502 when it does not answer: never an empty list. */
-    statuses(projectId: string): Promise<ConnectorStatus[]>;
-    /** Story statuses the Connector has right now. */
-    storyStatuses(projectId: string): Promise<ConnectorStatus[]>;
+    statuses(projectId: string, type?: GovernedItem): Promise<ConnectorStatus[]>;
     /** Connector projects that are not under NOMOS yet. */
     available(): Promise<ConnectorProject[]>;
     create(input: NewProject, idempotencyKey: string): Promise<Project>;

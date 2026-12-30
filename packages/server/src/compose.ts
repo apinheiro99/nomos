@@ -27,7 +27,7 @@ export async function composeNomos(databaseUrl: string | undefined): Promise<Nom
   // Erases what was deleted longer ago than the retention days.
   await useCases.retention.purge();
   setInterval(() => void useCases.retention.purge().catch((e: Error) => process.stderr.write(`nomos retention: ${e.message}\n`)), 3_600_000).unref();
-  await useCases.workflows.addStoryFlows((id) => useCases.projects.liveStoryStatuses(id));
+  await useCases.workflows.addStoryFlows((id) => useCases.projects.liveStatuses(id, "story"));
   // Without a login there is nothing to offer: the Taiga tools appear once it is connected.
   // The Taiga tools act with the login of the caller. When a saved login cannot be used they refuse, and the rest of NOMOS still answers.
   const clientOf = (agent?: string) => taiga(agent).catch((error) => { if (error instanceof Problem) return refusingClient(error); throw error; });

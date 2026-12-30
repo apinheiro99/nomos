@@ -1,4 +1,4 @@
-import { released } from "@nomos/shared";
+import { released, type GovernedItem } from "@nomos/shared";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { NomosApi } from "./nomos-api.ts";
@@ -24,7 +24,6 @@ export const keys = {
   versions: (projectId: string) => ["workflows", projectId],
   actors: (projectId: string) => ["actors", projectId],
   statuses: (projectId: string) => ["projects", projectId, "statuses"],
-  storyStatuses: (projectId: string) => ["projects", projectId, "story-statuses"],
   drift: (projectId: string) => ["activations", projectId, "drift"],
   audit: (projectId: string) => ["audit", projectId],
   moves: (projectId: string) => ["moves", projectId],
@@ -51,20 +50,20 @@ export function useDrift(projectId: string) {
   // It reads the Connector, so it is slower than the rest.
   return useQuery({ queryKey: keys.drift(projectId), queryFn: () => api.activations.drift(projectId), refetchInterval: 30_000 });
 }
-export function useStatuses(projectId: string) {
+export function useStatuses(projectId: string, type: GovernedItem = "task") {
   const api = useApi();
   // It reads the Connector, like the drift. While it loads or fails there is no list: never an empty one.
-  return useQuery({ queryKey: keys.statuses(projectId), queryFn: () => api.projects.statuses(projectId), refetchInterval: 30_000 });
+  return useQuery({ queryKey: [...keys.statuses(projectId), type], queryFn: () => api.projects.statuses(projectId, type), refetchInterval: 30_000 });
+}
+/** The same for every type of item. */
+export function useItemStatuses(projectId: string) {
+  return { task: useStatuses(projectId), story: useStatuses(projectId, "story"), epic: useStatuses(projectId, "epic"), issue: useStatuses(projectId, "issue") };
 }
 export function useConnectorProjects() {
   const api = useApi();
   return useQuery({ queryKey: ["connector-projects"], queryFn: () => api.projects.connectorProjects() });
 }
 
-export function useStoryStatuses(projectId: string) {
-  const api = useApi();
-  return useQuery({ queryKey: keys.storyStatuses(projectId), queryFn: () => api.projects.storyStatuses(projectId), refetchInterval: 30_000 });
-}
 export function useSystem() {
   const api = useApi();
   return useQuery({ queryKey: keys.system, queryFn: () => api.system.status() });

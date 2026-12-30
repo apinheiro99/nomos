@@ -37,7 +37,7 @@ export const ActorDirectory = z.object({
 export type ActorDirectory = z.infer<typeof ActorDirectory>;
 
 /** Who a work item is given to when a Transition says "project default": the actor of its Execution Type if it has one and one is set, else the actor of its item type. */
-export function defaultActorId(directory: ActorDirectory, itemType: ItemType, executionType?: ExecutionType | null): string | null {
+export function defaultActorId(directory: ActorDirectory, itemType: keyof ActorDirectory["defaults"], executionType?: ExecutionType | null): string | null {
   return (itemType === "task" && executionType ? directory.executionDefaults[executionType] : null) ?? directory.defaults[itemType] ?? null;
 }
 

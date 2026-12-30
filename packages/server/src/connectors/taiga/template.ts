@@ -8,8 +8,8 @@ interface ProfileItem { name: string; color: string; closed?: boolean }
  * States of the workflow, the first one being where a card starts; a project that exists keeps its own, so without States they are left alone. */
 function profileOf(t: ProjectTemplate, states: readonly WorkflowState[]): Record<string, ProfileItem[]> {
   const columns = (kind: WorkflowState["itemType"]) => states.filter((s) => s.itemType === kind).sort((a, b) => Number(b.initial) - Number(a.initial)).map((s) => ({ name: s.name, color: s.color, closed: s.terminal }));
-  const governed = Object.entries({ "userstory-statuses": columns("story"), "task-statuses": columns("task") }).filter(([, list]) => list.length > 0);
-  return { ...Object.fromEntries(governed), "issue-statuses": t.issueStatuses, "epic-statuses": t.epicStatuses, "issue-types": t.issueTypes, priorities: t.priorities, severities: t.severities };
+  const governed = Object.entries({ "userstory-statuses": columns("story"), "task-statuses": columns("task"), "epic-statuses": columns("epic"), "issue-statuses": columns("issue") }).filter(([, list]) => list.length > 0);
+  return { "issue-statuses": t.issueStatuses, "epic-statuses": t.epicStatuses, ...Object.fromEntries(governed), "issue-types": t.issueTypes, priorities: t.priorities, severities: t.severities };
 }
 
 interface Existing { id: number; name: string; color?: string; order?: number; is_closed?: boolean }

@@ -29,7 +29,7 @@ test("every captured Taiga payload becomes its entity and meanings", () => {
 test("a shape that was never seen is unknown, not guessed", () => {
   const known = JSON.parse(sample("task-status"));
   for (const other of [
-    { ...known, type: "issue" },
+    { ...known, type: "wikipage" },
     { ...known, action: "move" },
     { ...known, change: undefined },
     { ...known, change: { ...known.change, diff: { status: 3 } } },

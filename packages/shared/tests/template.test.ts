@@ -4,8 +4,8 @@ import { Actor, DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, NewProject, ProjectTemplate,
 
 const columns = (kind: "task" | "story") => DEFAULT_WORKFLOW.states.filter((s) => s.itemType === kind).map((s, i) => ({ id: `${kind}${i}`, name: s.name, closed: s.terminal }));
 const statuses = columns("task"), storyStatuses = columns("story");
-const bound = () => bindStates(DEFAULT_WORKFLOW, statuses, storyStatuses);
-const context = (actors: { id: string }[]) => ({ capabilities: ["work_item.read", "work_item.comment", "work_item.assign", "work_item.block"], statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: actors.map((a) => a.id) });
+const bound = () => bindStates(DEFAULT_WORKFLOW, { task: statuses, story: storyStatuses });
+const context = (actors: { id: string }[]) => ({ capabilities: ["work_item.read", "work_item.comment", "work_item.assign", "work_item.block"], statuses: { task: statuses.map((s) => s.id), story: storyStatuses.map((s) => s.id) }, actors: actors.map((a) => a.id) });
 
 test("the template and the workflow that come with NOMOS give a project that can be activated without a warning", () => {
   assert.deepEqual(ProjectTemplate.parse(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);

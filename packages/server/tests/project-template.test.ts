@@ -44,7 +44,7 @@ test("a project from the template is born complete in the Connector, with a work
   const project = await use.projects.get(done[0].id);
   const { document } = await use.workflows.get(project.id);
   const directory = await use.actors.get(project.id);
-  assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: (await use.projects.liveStatuses(project.id)).map((s) => s.id), storyStatuses: (await use.projects.liveStoryStatuses(project.id)).map((s) => s.id), actors: directory.actors.map((a) => a.id) }), []);
+  assert.deepEqual(validateWorkflow(document, { capabilities: project.capabilities, statuses: { task: (await use.projects.liveStatuses(project.id)).map((s) => s.id), story: (await use.projects.liveStatuses(project.id, "story")).map((s) => s.id) }, actors: directory.actors.map((a) => a.id) }), []);
   assert.ok(directory.actors.every((a) => a.account === "robot"));
   assert.equal((await use.activations.activate(project.id, 1, 1, "a", "test")).status, "active");
 }));

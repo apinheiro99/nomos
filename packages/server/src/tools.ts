@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, ProjectCard, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, ProjectCard, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission, ITEM_LABEL } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -21,7 +21,7 @@ async function answer(work: () => Promise<unknown>) {
 
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
-const governed = GovernedItem.default("task").describe("Whether the number is of a Task or of a Story");
+const governed = GovernedItem.default("task").describe("The type of item the number is of");
 const acting = z.string().optional().describe("Who you are: name of an agent of the project. Leave it out when you have your own token");
 
 export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate, notifications, templates, retention, agents, audit, system }: UseCases, caller?: string, agent?: string): void {
@@ -119,7 +119,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   read("nomos_get_notification_settings", "The wake texts and intervals.", () => notifications.settings());
   read("nomos_list_wakes", "The latest wakes reported by the clients, newest first.", () => notifications.wakes());
   projectRead("nomos_list_workflow_versions", "Every workflow version of a project, newest first, with status and revision.", (id) => workflows.versions(id));
-  projectRead("nomos_list_story_statuses", "The Story statuses the Connector has right now.", (id) => projects.liveStoryStatuses(id));
+  for (const type of ["story", "epic", "issue"] as const) projectRead(`nomos_list_${type}_statuses`, `The ${ITEM_LABEL[type]} statuses the Connector has right now.`, (id) => projects.liveStatuses(id, type));
   projectRead("nomos_get_drift", "How the Connector differs from the workflow in force. null: nothing is in force.", (id) => activations.drift(id));
   server.tool("nomos_get_activation_plan", "What putting a workflow version in force would change and what blocks it. It writes nothing.",
     { project_id, actor: acting, version }, (a) => answer(async () => { await me(a.project_id, a.actor, "read"); return activations.plan(a.project_id, a.version); }));

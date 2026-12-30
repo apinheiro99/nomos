@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GovernedItem } from "./workflow.ts";
 
 /** A pointer to a workflow event that already happened. It carries no instruction and no evidence: whoever receives it reads the current state in NOMOS before acting. */
 export const Notification = z.object({
@@ -6,7 +7,7 @@ export const Notification = z.object({
   projectId: z.string().min(1),
   /** transition: the inbox row written after a move. assigned: found live in the Connector, when no row waits for it. */
   eventType: z.enum(["transition", "assigned"]),
-  itemKind: z.enum(["task", "story"]),
+  itemKind: GovernedItem,
   itemRef: z.number().int().positive(),
   fromActor: z.string().min(1),
   toActor: z.string().min(1),

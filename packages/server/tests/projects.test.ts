@@ -216,7 +216,7 @@ test("activation refuses what it would have to write in the Connector, and only 
   state.todo = "Queue";
   assert.equal(await activations.drift(id), null);
   const read = source.statuses;
-  source.statuses = async (connectorProject) => (await read(connectorProject)).filter((s) => s.name !== "Queue");
+  source.statuses = async (connectorProject, type) => (await read(connectorProject, type)).filter((s) => s.name !== "Queue");
   assert.deepEqual((await activations.drift(id))?.differences, ["The column linked to To Do no longer exists in the Connector."]);
 }));
 

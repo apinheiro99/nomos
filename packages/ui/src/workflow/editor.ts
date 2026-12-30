@@ -1,10 +1,10 @@
-import { STATE_COLOR, ArtifactModels, attachTemplate, isAssign, type ArtifactModel, type AttachedTemplate, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState } from "@nomos/shared";
+import { STATE_COLOR, ArtifactModels, attachTemplate, isAssign, type ArtifactModel, type AttachedTemplate, type PillUse, type WorkflowDocument, type WorkflowSettings, type WorkflowState, type GovernedItem } from "@nomos/shared";
 
 // The editor's brain: pure functions over the workflow document. No React, no canvas library.
 
 export type Edit =
   | { type: "set-assign"; transitionId: string; use: PillUse | null }
-  | { type: "add-state"; id: string; x: number; y: number; itemType?: "task" | "story" }
+  | { type: "add-state"; id: string; x: number; y: number; itemType?: GovernedItem }
   | { type: "update-state"; id: string; patch: Partial<Pick<WorkflowState, "name" | "color" | "initial" | "terminal" | "active" | "connectorStatus">> }
   | { type: "move-states"; moves: readonly { id: string; x: number; y: number }[] }
   | { type: "remove-state"; id: string }

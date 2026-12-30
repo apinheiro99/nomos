@@ -5,7 +5,7 @@ import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { caller, setup } from "./support/mcp.ts";
 
 const GLOBAL_READS = ["nomos_list_connector_projects", "nomos_get_system_status", "nomos_list_agents", "nomos_list_templates", "nomos_get_template_usage", "nomos_get_retention", "nomos_get_project_template", "nomos_get_default_workflow", "nomos_get_notification_settings", "nomos_list_wakes"];
-const PROJECT_READS: [string, object][] = [["nomos_list_workflow_versions", {}], ["nomos_get_activation_plan", { version: 1 }], ["nomos_list_story_statuses", {}], ["nomos_get_drift", {}], ["nomos_list_audit_events", {}]];
+const PROJECT_READS: [string, object][] = [["nomos_list_workflow_versions", {}], ["nomos_get_activation_plan", { version: 1 }], ["nomos_list_story_statuses", {}], ["nomos_list_epic_statuses", {}], ["nomos_list_issue_statuses", {}], ["nomos_get_drift", {}], ["nomos_list_audit_events", {}]];
 const GLOBAL_WRITES: [string, object][] = [
   ["nomos_create_template", { type: "artifact" }], ["nomos_revise_template", { id: "x", base_version: "1.0.0" }], ["nomos_rename_template", { id: "x", name: "n", from: "m" }], ["nomos_set_template_starts_round", { id: "x", starts_round: true }],
   ["nomos_delete_template", { id: "x" }], ["nomos_set_card_templates", { cards: { epic: null, story: null, task: null, issue: null } }], ["nomos_set_project_card_template", { project_id: "x", type: "task", template: null }], ["nomos_save_project_template", { revision: 1, template: DEFAULT_TEMPLATE }],

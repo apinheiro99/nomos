@@ -1016,7 +1016,7 @@ Journal é evidência operacional; não substitui o estado real do backend exter
 
 ### 9.1 Story governada pelo mesmo engine
 
-Tasks e Stories são governadas pelo mesmo engine, pelo mesmo journal e pelo mesmo lock de projeto. Não existe segundo engine: o `WorkflowDocument` tem um único conjunto de `states` e `transitions`, e cada State pertence a um tipo (`itemType: task | story`). Uma Transition só liga States do mesmo tipo; cada tipo tem seu próprio State inicial e seu próprio mapeamento para os status do Connector (status de Task e status de Story). `active`, num State de Story, significa "Story iniciada"; só States de Task contam contra `max_active_tasks`.
+Tasks, Stories, Epics e Issues são governados pelo mesmo engine, pelo mesmo journal e pelo mesmo lock de projeto; só Task precisa ter States, e um tipo sem States no workflow não é governado nem lido do Connector. Não existe segundo engine: o `WorkflowDocument` tem um único conjunto de `states` e `transitions`, e cada State pertence a um tipo (`itemType: task | story | epic | issue`). Uma Transition só liga States do mesmo tipo; cada tipo tem seu próprio State inicial e seu próprio mapeamento para os status do Connector (os status que o Connector tem para aquele tipo). `active`, num State de Story, significa "Story iniciada"; só States de Task contam contra `max_active_tasks`.
 
 - **Story Start.** `Ready → In Progress` é um pedido explícito. Antes de uma Task ir de um State não ativo para um ativo, o engine relê a Story pai no Connector e só permite se o State mapeado da Story for `active`. O nome do State não é regra.
 - **Story Readiness Promotion.** Depois do write autoritativo que fecha uma Task (State final), na mesma operação e sob o mesmo lock, o engine relê todas as Tasks da Story no Connector. Se nenhuma estiver aberta e a Story estiver num State `active`, ele a move para o State de prontidão: o destino da Transition que sai do State ativo com o guard `tasks-closed`. A promoção nunca leva a Story a um State final. Se não houver exatamente um destino, não promove. O guard pode nomear quem move (`Moved by`; sem nome, o NOMOS): nesse caso o NOMOS não muda o status, só atribui a Story a esse ator, uma vez para cada Task que a fechou, e registra no journal; falha na escrita é tentada no movimento seguinte, e a troca de assignee feita depois por uma pessoa fica.
@@ -1146,7 +1146,7 @@ Em projeto com workflow ativo, o assignee é o dono do card. A regra tem um úni
 
 - só o assignee move a Task ou a Story; sem assignee ninguém move. A permissão `execute` continua necessária e não basta. Não há Guard de dono nem de ator: a migration 0026 retirou `owner-required` e `actor-required` de todos os workflows gravados. Quem divide a mesma conta do Connector é o assignee junto com o dono dela, por isso cada agente tem a sua conta;
 - o assignee é conhecido pela conta no Connector: atores que dividem uma conta são indistinguíveis, então cada agente precisa da própria conta para a regra valer entre eles;
-- por MCP, só o assignee (pelo próprio token) cria ou apaga comentário em Task e Story; o artefato de uma transition só entra pela própria transition. Issue e wiki não são governados;
+- por MCP, só o assignee (pelo próprio token) cria ou apaga comentário em Task e Story; o artefato de uma transition só entra pela própria transition. Issue (comentário) e wiki não são governados;
 - por MCP ninguém troca assignee de Task, Story, Issue ou Epic, qualquer que seja o workflow: quem atribui é o efeito Assign To da transition (no máximo um por transition; sem ele o assignee fica);
 - quem cria cada tipo de item (Actors, por tipo; `Nobody` é permitido) é o primeiro assignee, gravado na própria criação. O chamador não escolhe, e uma criação que não consiga nomear esse assignee (em lote, ou conta que não é membro) é negada. O ator por Execution Type vale para o Assign To "project default", não para o nascimento;
 - o NOMOS move sozinho a Story quando a última Task fecha, tenha ela o assignee que tiver; nunca a leva a um estado final;
@@ -1503,7 +1503,7 @@ Um `WorkflowVersion` elegível pode ser explicitamente designado como **Default 
 
 Alterar o padrão exige criar/editar uma nova versão de Workflow e escolhê-la explicitamente como Default. Projetos existentes **nunca** mudam silenciosamente quando o default muda. Configuração de provisionamento que não é semântica de workflow (por exemplo contas/login de atores quando aplicável) permanece fora do `WorkflowDocument`.
 
-Para **Tasks e Stories governadas**, a coluna/status do Connector também tem um único dono: o `State` do Workflow. Nome, ordem, terminal/active, posição no grafo e metadata visual necessária à materialização (incluindo cor) pertencem ao State. `connectorStatus` é apenas o binding específico do projeto depois que a coluna existe no Connector; nunca é uma segunda definição. Ao criar projeto a partir do Workflow default, NOMOS materializa/mapeia as colunas de Task/Story a partir desses States. Não existe lista paralela editável de Task/Story statuses em Project Template.
+Para **itens governados (Task, Story, Epic ou Issue)**, a coluna/status do Connector também tem um único dono: o `State` do Workflow. Nome, ordem, terminal/active, posição no grafo e metadata visual necessária à materialização (incluindo cor) pertencem ao State. `connectorStatus` é apenas o binding específico do projeto depois que a coluna existe no Connector; nunca é uma segunda definição. Ao criar projeto a partir do Workflow default, NOMOS materializa/mapeia as colunas de Task/Story a partir desses States. Não existe lista paralela editável de Task/Story statuses em Project Template.
 
 Defaults de provisionamento que ainda não são governados por Workflow — por exemplo módulos, Epic/Issue statuses, tipos, prioridades e severidades — podem permanecer fora dele até existir caso real para trazê-los ao grafo.
 
@@ -1513,7 +1513,7 @@ Pode existir um **Preset de Provisionamento** oficial, por exemplo "Software Eng
 O Preset de Provisionamento pode trazer apenas configuração que não pertence ao Workflow, por exemplo:
 
 - módulos habilitados do Connector;
-- status de Epic/Issue enquanto esses tipos não forem governados pelo Workflow;
+- status de Epic/Issue de um workflow sem States desses tipos;
 - tipos de Issue, prioridades e severidades;
 - defaults de membership/atores que sejam realmente de provisionamento.
 

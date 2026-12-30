@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { assigneeId, assigneeRefusal, type WorkflowDocument } from "@nomos/shared";
+import { assigneeId, assigneeRefusal, type GovernedItem, type WorkflowDocument } from "@nomos/shared";
 import { actorOf, type createActors } from "../actors/actors.js";
 import type { GovernedProperty, NomosConnector } from "../connectors/connector.js";
 import { recordEvent } from "../audit/audit.js";
@@ -12,7 +12,7 @@ export type Admission = (connector: NomosConnector, tool: string, args: Record<s
 
 /** Whether the workflow in force owns a property: only what one of its States, Guards or Effects reads or writes. */
 function governs({ states, transitions }: WorkflowDocument, property: GovernedProperty): boolean {
-  const [type, name] = property.split(".") as ["task" | "story", string];
+  const [type, name] = property.split(".") as [GovernedItem, string];
   // Agents never change who is assigned: that is what the Transitions are for.
   if (name === "owner") return true;
   const own = new Set(states.filter((s) => s.itemType === type).map((s) => s.id));
@@ -26,7 +26,9 @@ function governs({ states, transitions }: WorkflowDocument, property: GovernedPr
 const WORDS: Record<GovernedProperty, string> = {
   "task.status": "the status of its Tasks", "task.owner": "who is assigned to its Tasks", "task.blocked": "whether its Tasks are blocked", "task.parent": "the Story of its Tasks",
   "story.status": "the status of its Stories", "story.blocked": "whether its Stories are blocked",
-  "story.owner": "who is assigned to its Stories", "issue.owner": "who is assigned to its Issues", "epic.owner": "who is assigned to its Epics",
+  "story.owner": "who is assigned to its Stories",
+  "epic.status": "the status of its Epics", "epic.blocked": "whether its Epics are blocked", "epic.owner": "who is assigned to its Epics",
+  "issue.status": "the status of its Issues", "issue.blocked": "whether its Issues are blocked", "issue.owner": "who is assigned to its Issues",
 };
 
 /** The one door between MCP and the tools of a Connector. A call passes whole or not at all. */

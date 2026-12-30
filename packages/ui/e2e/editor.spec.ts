@@ -317,23 +317,21 @@ test("Tasks and Stories have their own canvas", async ({ page }) => {
   await expect(story("State 1")).toHaveCount(0);
 });
 
-test("Epics and Issues are only shown: rules can be tried and are never saved", async ({ page }) => {
-  await page.goto("/#/workflow/gpt-only");
-  await page.getByRole("tab", { name: "Epics" }).click();
-  await expect(state(page, "Proposed")).toBeVisible();
-  await expect(page.getByText("no rule runs")).toBeVisible();
-  await palette(page).getByRole("button", { name: "All Stories closed" }).click();
-  await transition(page, "Proposed", "Active").focus();
-  await page.keyboard.press("Enter");
-  await expect(inspector(page)).toContainText("All Stories closed");
-  await expectAccessible(page);
-  await page.getByRole("tab", { name: "Issues" }).click();
-  await expect(state(page, "Needs Info")).toBeVisible();
-  await page.getByRole("tab", { name: "Epics" }).click();
-  await transition(page, "Proposed", "Active").focus();
-  await page.keyboard.press("Enter");
-  await expect(inspector(page)).not.toContainText("All Stories closed");
-  await saved(page);
+test("Epics and Issues are edited like Tasks: their States, their Taiga statuses, saved", async ({ page }) => {
+  await page.goto("/#/workflow/empty");
+  for (const [tab, label] of [["Epics", "Epic State"], ["Issues", "Issue State"]]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await palette(page).getByRole("button", { name: "State", exact: true }).click();
+    const added = page.getByRole("group", { name: new RegExp(`^${label} State \\d`) }).or(page.getByLabel(new RegExp(`^${label} State \\d`)));
+    await expect(added.first()).toBeVisible();
+    await added.first().click();
+    const status = inspector(page).getByLabel("Status in Taiga");
+    await status.selectOption({ index: 1 });
+    await saved(page);
+    await revisit(page);
+    await page.getByRole("tab", { name: tab }).click();
+    await expect(added.first()).toBeVisible();
+  }
 });
 
 test("a conflict can also be resolved by taking the other version", async ({ page }) => {

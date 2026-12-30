@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { VERSION_PATTERN, bump, compareReleases } from "./version.ts";
 import { ArtifactModels, type ArtifactModel } from "./artifacts.ts";
+import type { ConnectorStatus } from "./project.ts";
 
 // The workflow document: what a person draws and what a version stores. It is NOMOS's own format, never the canvas library's.
 
@@ -12,9 +13,12 @@ export const PillUse = z.object({
 });
 export type PillUse = z.infer<typeof PillUse>;
 
-/** What the workflow governs: Tasks and Stories, with one engine. A State and the Transitions between States belong to one of them. */
-export const GovernedItem = z.enum(["task", "story"]);
+/** What the workflow governs, with one engine. A State and the Transitions between States belong to one of them. Only Tasks must have States. */
+export const GovernedItem = z.enum(["task", "story", "epic", "issue"]);
 export type GovernedItem = z.infer<typeof GovernedItem>;
+export const ITEM_LABEL: Record<GovernedItem, string> = { task: "Task", story: "Story", epic: "Epic", issue: "Issue" };
+/** The statuses the Connector has, by the type of item. */
+export type ItemStatuses = Partial<Record<GovernedItem, readonly ConnectorStatus[]>>;
 
 /** A State that was given no color. */
 export const STATE_COLOR = "#8b9dc3";

@@ -1,5 +1,5 @@
 import type { Project } from "@nomos/shared";
-import { useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
+import { useItemStatuses, useVersions } from "../api/context.ts";
 import { hrefTo } from "../router.ts";
 import { pickState } from "../workflow/pick-state.ts";
 import { Icon } from "./icons.tsx";
@@ -8,11 +8,10 @@ import { LinkButton } from "./ui.tsx";
 /** What changed in Taiga under the version in force. States are linked to columns by id: a new name breaks nothing, a column that is gone does. */
 export function DriftBanner({ project }: { project: Project }) {
   const versions = useVersions(project.id).data;
-  const tasks = useStatuses(project.id).data;
-  const stories = useStoryStatuses(project.id).data;
+  const statuses = useItemStatuses(project.id);
   const states = versions?.find((v) => v.status === "active")?.document.states ?? [];
   const linked = states.flatMap((state) => {
-    const columns = state.itemType === "story" ? stories : tasks;
+    const columns = statuses[state.itemType].data;
     // While Taiga has not answered, nothing is reported.
     return columns && state.connectorStatus ? [{ state, column: columns.find((c) => c.id === state.connectorStatus) }] : [];
   });

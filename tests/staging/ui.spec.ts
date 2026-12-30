@@ -108,6 +108,18 @@ test.describe("with a real Taiga", () => {
     await page.getByRole("button", { name: "State", exact: true }).click();
     await expect.poll(async () => panel.getByLabel("Status in Taiga").locator("option").count()).toBeGreaterThan(1);
 
+    // Epics and Issues are edited like Tasks, with the statuses the real Taiga has for them; the draft saves by itself.
+    for (const [tab, label] of [["Epics", "Epic State"], ["Issues", "Issue State"]]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await page.getByRole("button", { name: "State", exact: true }).click();
+      const status = panel.getByLabel("Status in Taiga");
+      await expect.poll(async () => status.locator("option").count()).toBeGreaterThan(1);
+      await status.selectOption({ index: 1 });
+      const chosen = await status.inputValue();
+      const stored = async () => (await (await page.request.get(`/api/v1/projects/${project.id}/workflow-versions`, { headers })).json() as { document: { states: { itemType: string; connectorStatus: string | null }[] } }[])[0].document.states.filter((st) => st.itemType === label.split(" ")[0].toLowerCase()).map((st) => st.connectorStatus);
+      await expect.poll(stored).toEqual([chosen]);
+    }
+
     // "Use in projects": a template the workflow in force asks for gets a newer version, and one click puts it there.
     const spread = `${name} spread`;
     const made2 = await page.request.post("/api/v1/templates", { headers, data: { name: spread, type: "artifact" } });

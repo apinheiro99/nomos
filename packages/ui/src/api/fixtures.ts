@@ -9,6 +9,8 @@ export type ProjectData = {
   /** What the Connector has now. */
   statuses: ConnectorStatus[];
   storyStatuses: ConnectorStatus[];
+  epicStatuses?: ConnectorStatus[];
+  issueStatuses?: ConnectorStatus[];
   versions: WorkflowVersion[];
   lastDeleted?: number;
   directory: ActorDirectory;

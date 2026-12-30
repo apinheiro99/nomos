@@ -1,6 +1,6 @@
-import { validateWorkflow, type ActorDirectory, type Pill, type Project, type Target, type WorkflowVersion } from "@nomos/shared";
+import { GovernedItem, validateWorkflow, type ActorDirectory, type Pill, type Project, type Target, type WorkflowVersion } from "@nomos/shared";
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from "react";
-import { useApi, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
+import { useApi, useItemStatuses, useVersions } from "../api/context.ts";
 import { ConfirmDialog } from "../components/dialog.tsx";
 import { SaveProblem } from "../components/save-status.tsx";
 import { useSaving } from "../components/saving.tsx";
@@ -15,7 +15,6 @@ import { editorReducer, freeSpot, startHistory, touches, type Edit } from "./edi
 import { Inspector } from "./inspector.tsx";
 import { Palette, PaletteSide, droppedTool, type Placeable, type Soon } from "./palette.tsx";
 import { usePickedState } from "./pick-state.ts";
-import { PlannedBoard } from "./planned-board.tsx";
 import { SimulationPanel } from "./simulation-panel.tsx";
 import { Compare, FLOWS, VersionBar, releaseOf, versionName } from "./version-bar.tsx";
 import "./workflow.css";
@@ -46,9 +45,8 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const api = useApi();
   const toast = useToast();
   const versions = useVersions(project.id).data ?? [opened];
-  const statuses = useStatuses(project.id);
-  const storyStatuses = useStoryStatuses(project.id);
-  const flowStatuses = flow === "story" ? storyStatuses : statuses;
+  const statuses = useItemStatuses(project.id);
+  const flowType: GovernedItem = flow === "versions" ? "task" : flow;
   const bufferKey = project.id;
   const [buffer] = useState(() => {
     const kept = buffers.get(bufferKey);
@@ -121,10 +119,9 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const problems = useMemo(() => validateWorkflow(document, {
     capabilities: project.capabilities,
     // Without the list the mapping cannot be checked, so it is not reported: the editor still edits.
-    statuses: statuses.data ? statuses.data.map((s) => s.id) : document.states.filter((s) => s.itemType !== "story").flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : [])),
-    storyStatuses: storyStatuses.data ? storyStatuses.data.map((s) => s.id) : document.states.filter((s) => s.itemType === "story").flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : [])),
+    statuses: Object.fromEntries(GovernedItem.options.map((type) => [type, statuses[type].data?.map((s) => s.id) ?? document.states.filter((s) => s.itemType === type).flatMap((s) => (s.connectorStatus ? [s.connectorStatus] : []))])),
     actors: directory.actors.map((a) => a.id),
-  }), [document, project, directory, statuses.data, storyStatuses.data]);
+  }), [document, project, directory, statuses.task.data, statuses.story.data, statuses.epic.data, statuses.issue.data]);
   const broken = useMemo(() => new Set(problems.flatMap((p) => (p.severity === "error" && p.target ? [p.target.id] : []))), [problems]);
   // After an undo the selected item may not exist anymore.
   const selected = selection && (selection.type === "state" ? document.states : document.transitions).some((x) => x.id === selection.id) ? selection : null;
@@ -135,7 +132,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
   const edit = (e: Edit) => { setRefused(null); dispatch(e); };
   const addState = (at: { x: number; y: number }) => {
     const id = newId();
-    edit({ type: "add-state", itemType: flow === "story" ? "story" : "task", id, ...at });
+    edit({ type: "add-state", itemType: flowType, id, ...at });
     setSelection({ type: "state", id });
   };
   const connect = (from: string, to: string) => {
@@ -199,7 +196,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
     }
   };
   return (
-    <div className={`editor ${flow === "versions" ? "listing" : ""} ${flow === "epic" || flow === "issue" ? "no-drawer" : ""}`}>
+    <div className={`editor ${flow === "versions" ? "listing" : ""}`}>
       <div className="stack">
       <div className="flowbar">
         <Tabs label="Flows" panel={undefined} current={flow} onChange={(f) => { onFlow(f); setSelection(null); setHeld(null); }} tabs={FLOW_TABS} />
@@ -226,7 +223,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
             {refused.stale && <Button weight="destructive" onClick={() => { close(); onReload(); }}>Discard mine and reload</Button>}
           </div>
         )}
-        {statuses.isError && (
+        {GovernedItem.options.some((type) => statuses[type].isError) && (
           <div className="banner" role="alert">
             <Icon name="warning" />
             <div>Taiga did not answer, so its statuses are not shown and the mapping is not checked. You can keep editing; putting a version in force waits for Taiga.</div>
@@ -242,9 +239,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
         )}
       </div>
 
-      {flow === "versions" ? <Compare project={project} current={save.version} document={document} /> : flow === "epic" || flow === "issue" ? (
-        <PlannedBoard key={flow} document={document} type={flow} />
-      ) : <>
+      {flow === "versions" ? <Compare project={project} current={save.version} document={document} /> : <>
       <div className="workbench">
         <PaletteSide>
         <Palette capabilities={project.capabilities} stories={flow === "story"} onAddState={() => addState(freeSpot(visible))} onAddPill={addPillToSelected} />
@@ -261,7 +256,7 @@ export function EditorView({ project, version: opened, directory, onSaved, onRel
           }}
         />
         </div>
-        <Inspector document={visible} project={project} statuses={flowStatuses.data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} planned={planned} onDropPlanned={(key) => setPlanned((all) => all.filter((p) => p.key !== key))} />
+        <Inspector document={visible} project={project} statuses={statuses[flowType].data} actors={directory.actors} selected={selected} onSelect={setSelection} onEdit={edit} onConnect={connect} onAddPill={addPillToSelected} onDelete={requestDelete} planned={planned} onDropPlanned={(key) => setPlanned((all) => all.filter((p) => p.key !== key))} />
       </div>
 
       <section className="drawer" aria-label="Checks">
