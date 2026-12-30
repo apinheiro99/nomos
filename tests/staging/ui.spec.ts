@@ -64,7 +64,7 @@ test.describe("with a real Taiga", () => {
     await expect(taiga.getByRole("status", { name: "Connection" })).toContainText("Connected to Taiga");
 
     // The project of this run, chosen by name: the one selected by default is the oldest, whose first page is no longer about activation.
-    await page.getByRole("combobox", { name: "Project" }).selectOption({ label: name });
+    await page.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: name });
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(name);
     await expect(page.getByText(/activated/i).first()).toBeVisible();
@@ -95,7 +95,7 @@ test.describe("with a real Taiga", () => {
     await relink(name, `${name} renamed`, `${name} spare`);
     await relink(`${name} renamed`, name, name);
 
-    await page.getByRole("combobox", { name: "Project" }).selectOption({ label: name });
+    await page.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: name });
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }).click();
     await expect(page.getByRole("main")).toContainText(`Taiga: ${name}`);
     await expect(page.getByRole("heading", { name: "Move a Task" })).toHaveCount(0);
