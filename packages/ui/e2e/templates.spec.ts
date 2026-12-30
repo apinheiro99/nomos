@@ -134,6 +134,8 @@ test("#255: the line below follows Use in projects; changing it touches only the
   // A description named for a type of item, with two versions.
   await pick(page, "Story description");
   await page.getByRole("button", { name: "Copy as new template" }).click();
+  // The copy opens when NOMOS answers: typing before it would rename the original.
+  await expect(page.getByRole("heading", { level: 2, name: "Story description copy" })).toBeVisible();
   await page.getByRole("textbox", { name: "Name" }).fill("Epic description");
   await page.getByRole("textbox", { name: "Name" }).press("Enter");
   await expect(page.getByRole("heading", { level: 2, name: "Epic description" })).toBeVisible();

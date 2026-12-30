@@ -23,8 +23,12 @@ test("every operation the UI mock offers has a real HTTP operation and a real se
   for (const name of names) {
     const [group, op] = name.split(".");
     // No database here: a route that exists answers 503 database-not-configured, one that does not exists answers 404 not-found.
-    const code = await real[group][op](arg, arg, arg, arg, arg).then(() => "ok", (error) => (error instanceof ApiError ? error.problem.code : String(error)));
-    assert.notEqual(code, "not-found", `${name} has no route in the server`);
-    assert.match(code, /^(ok|database-not-configured)$/, `${name} did not reach a real route: ${code}`);
+    // Statuses have one route for each type of item, so each type is walked.
+    const calls = name === "projects.statuses" ? ["task", "story", "epic", "issue"].map((type) => [arg, type]) : [[arg, arg, arg, arg, arg]];
+    for (const args of calls) {
+      const code = await real[group][op](...args).then(() => "ok", (error) => (error instanceof ApiError ? error.problem.code : String(error)));
+      assert.notEqual(code, "not-found", `${name} has no route in the server`);
+      assert.match(code, /^(ok|database-not-configured)$/, `${name} did not reach a real route: ${code}`);
+    }
   }
 });
