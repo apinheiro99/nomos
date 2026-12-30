@@ -40,10 +40,10 @@ export function createTaigaConnector(client: TaigaClient, contracts: CardContrac
       registerExportImportTools(server, client);
       registerCustomAttributeTools(server, client);
       registerProjectTools(server, client);
-      registerEpicTools(server, client);
+      registerEpicTools(server, client, contracts);
       registerUserStoryTools(server, client, contracts);
       registerTaskTools(server, client, contracts);
-      registerIssueTools(server, client);
+      registerIssueTools(server, client, contracts);
       registerHistoryTools(server, client);
       registerMoveTools(server, client);
       registerMilestoneTools(server, client);

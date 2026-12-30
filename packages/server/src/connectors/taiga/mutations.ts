@@ -34,7 +34,8 @@ const UNGOVERNED: Record<string, string> = {
   // UUIDs are custom attributes: they move nothing.
   taiga_uuid: "initialize_project backfill",
   // In the order of the taskboard, status_id only says which column the Tasks are in.
-  taiga_tasks: `delete bulk_update_taskboard_order ${VOTE} ${FOLLOW}`, taiga: "move",
+  // Reparenting through the dedicated tool preserves status and Sprint; the generic update remains workflow-governed.
+  taiga_tasks: `delete move_to_story bulk_update_taskboard_order ${VOTE} ${FOLLOW}`, taiga: "move",
 };
 
 /** What each tool of the Taiga Connector that writes would change, in the words of a workflow. */

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
 import { createNomosServer } from "../dist/server.js";
@@ -20,11 +21,20 @@ const addr = http.address();
 if (!addr || typeof addr === "string") throw new Error("unexpected address");
 const base = `http://127.0.0.1:${addr.port}`;
 
-test("NOMOS Streamable HTTP exposes the new 244-tool catalog", async () => {
+test("NOMOS Streamable HTTP exposes the Task-to-Story move tool", async () => {
   const client = new Client({ name: "nomos-http-test", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 244);
+  const expectedClient = new Client({ name: "nomos-http-registry-test", version: "1" });
+  const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([
+    createNomosServer([createTaigaConnector({})]).connect(serverTransport),
+    expectedClient.connect(clientTransport),
+  ]);
+  const expected = (await expectedClient.listTools()).tools.map((tool) => tool.name).sort();
+  await expectedClient.close();
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), expected);
+  assert.ok(tools.some((tool) => tool.name === "taiga_tasks_move_to_story"));
   assert.ok(tools.some((tool) => tool.name === "nomos_info"));
   assert.ok(tools.some((tool) => tool.name === "taiga_projects_list"));
   await client.close();

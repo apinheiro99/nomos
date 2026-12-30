@@ -1,7 +1,7 @@
 ---
 title: NOMOS Canonical Story Task and Delivery Loop
-version: 1.2.0
-updated: 2026-12-25
+version: 1.3.0
+updated: 2026-12-27
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -16,6 +16,17 @@ rag:
 ## Objective
 
 Define the reusable operating sequence for Product Owner, GPT, Claude Code, NOMOS, Taiga, and source-control integration. GitLab delivery mechanics are outside this Knowledge Base and belong to the GitLab MCP documentation.
+
+## Engineering principles
+
+Apply **KISS / YAGNI / SOLID / DRY / Agile / TDD** to all NOMOS engineering work, even when an individual task does not repeat these principles.
+
+- **KISS / YAGNI:** implement the smallest design that solves verified needs; do not add speculative features or abstractions.
+- **SOLID / DRY:** keep responsibilities and ownership clear; reuse one source of truth for each rule and avoid duplicated business logic.
+- **Agile:** deliver in small, reviewable increments and use feedback to adjust scope without adding ceremony that does not improve delivery.
+- **TDD:** for code changes, define behavior with a failing test, implement until it passes, then refactor while keeping the relevant tests green.
+
+Treat these as practical constraints, not a reason to add process. When a real requirement conflicts with one, state the concrete trade-off and use the smallest justified exception.
 
 ## Roles
 

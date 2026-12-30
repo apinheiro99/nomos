@@ -488,7 +488,7 @@ The name reflects the product goal: govern execution of a methodology without bi
 
 ## License
 
-A final project license has not yet been selected. Until a license is added, all rights are reserved.
+NOMOS is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Andre Pinheiro.
 
 ## Claude Code: `/nomos`
 

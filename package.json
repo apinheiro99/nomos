@@ -2,6 +2,7 @@
   "name": "nomos",
   "version": "1.0.0",
   "description": "NOMOS — deterministic workflow governance for humans and AI agents with pluggable connectors",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "packages/server/dist/index.js",
   "bin": {

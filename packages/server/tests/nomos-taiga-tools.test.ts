@@ -34,8 +34,8 @@ function fakeClient() {
   };
 }
 
-async function connected(fake) {
-  const server = createNomosServer([createTaigaConnector(fake)]);
+async function connected(fake, contracts?) {
+  const server = createNomosServer([createTaigaConnector(fake, contracts)]);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "nomos-taiga-tools", version: "1" });
   await Promise.all([server.connect(a), client.connect(b)]);
@@ -350,4 +350,146 @@ test("#200: the description argument announces only the rules a heading really h
   assert.match(told({}), /: constructor, toString\./);
   assert.doesNotMatch(told({}), /undefined/);
   assert.match(told({ constructor: { requirement: "required", instructions: "c" }, toString: { requirement: "optional", instructions: "t" } } as never), /constructor \(required, not None\), toString \(optional, may be left out\)/);
+});
+
+const KINDS = ["epic", "story", "task", "issue"] as const;
+/** One contract per kind, so a tool reading another kind's mapping is caught. */
+const OWN = Object.fromEntries(KINDS.map((k) => [k, { sections: [`Goal of ${k}`, "Proof"], fieldRules: { Proof: { requirement: "required", instructions: "p" } }, agentInstructions: `Write the ${k}.` }]));
+const TOOL = { epic: "taiga_epics", story: "taiga_userstories", task: "taiga_tasks", issue: "taiga_issues" } as const;
+const written = (kind: string, proof = "Seen.") => `**Goal of ${kind}**\nText.\n\n**Proof**\n${proof}`;
+
+test("each of the four card types announces and enforces its own contract", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake, OWN);
+  const { tools } = await client.listTools();
+  for (const kind of KINDS) {
+    for (const action of ["create", "update"]) {
+      const field = tools.find((t) => t.name === `${TOOL[kind]}_${action}`)!.inputSchema.properties!.description as { description?: string };
+      assert.match(field.description ?? "", new RegExp(`Goal of ${kind}, Proof \\(required, not None\\)[^]*Write the ${kind}\\.`), `${kind} ${action}`);
+    }
+    const bad = [written(KINDS[(KINDS.indexOf(kind) + 1) % 4]), written(kind, "None"), "free text"];
+    for (const description of bad) {
+      for (const [action, args] of [["create", { project: 49, subject: "S" }], ["update", { id: 5, version: 1 }]] as const) {
+        const reply = await client.callTool({ name: `${TOOL[kind]}_${action}`, arguments: { ...args, description } });
+        assert.equal(reply.isError, true, `${kind} ${action} ${description.slice(0, 20)}`);
+      }
+    }
+    assert.equal((await client.callTool({ name: `${TOOL[kind]}_create`, arguments: { project: 49, subject: "S" } })).isError, true, `${kind} without description`);
+  }
+  assert.deepEqual(writes(fake), []);
+  for (const kind of ["epic", "issue"] as const) {
+    const reply = await client.callTool({ name: `${TOOL[kind]}_create`, arguments: { project: 49, subject: "S", description: written(kind) } });
+    assert.notEqual(reply.isError, true, kind);
+  }
+  assert.deepEqual(writes(fake).map(([m, p]) => [m, p]), [["POST", "/epics"], ["POST", "/issues"]]);
+  await client.close();
+});
+
+test("Epic and Issue keep free optional text and bulk creation when no template is chosen", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake, { epic: null, story: null, task: null, issue: null });
+  for (const [name, args] of [
+    ["taiga_epics_create", { project: 49, subject: "E" }],
+    ["taiga_issues_create", { project: 49, subject: "I", description: "free text" }],
+    ["taiga_epics_bulk_create", { project_id: 49, bulk_epics: "A" }],
+    ["taiga_issues_bulk_create", { project_id: 49, bulk_issues: "A" }],
+    ["taiga_epics_related_userstories_bulk_create", { epic_id: 4, project_id: 49, bulk_userstories: "A" }],
+  ] as const) assert.notEqual((await client.callTool({ name, arguments: args })).isError, true, name);
+  assert.equal(writes(fake).length, 5);
+  await client.close();
+});
+
+test("subject-only bulk creation is refused where the card type has a contract", async () => {
+  const fake = fakeClient();
+  const client = await connected(fake, OWN);
+  for (const [name, args] of [
+    ["taiga_epics_bulk_create", { project_id: 49, bulk_epics: "A" }],
+    ["taiga_issues_bulk_create", { project_id: 49, bulk_issues: "A" }],
+    ["taiga_epics_related_userstories_bulk_create", { epic_id: 4, project_id: 49, bulk_userstories: "A" }],
+  ] as const) assert.equal((await client.callTool({ name, arguments: args })).isError, true, name);
+  assert.deepEqual(fake.calls, []);
+  await client.close();
+});
+
+test("promoting an Issue is refused, with nothing written, unless its description is a valid Story description", async () => {
+  for (const [description, refused] of [["free text", true], [written("issue"), true], [written("story"), false]] as const) {
+    const fake = fakeClient();
+    fake.get = async (path: string) => { fake.calls.push(["GET", path]); return { id: 9, description }; };
+    fake.post = async (path: string, body: unknown) => { fake.calls.push(["POST", path, body]); return [7]; };
+    const client = await connected(fake, OWN);
+    const reply = await client.callTool({ name: "taiga_issues_promote_to_userstory", arguments: { id: 9, project_id: 49 } });
+    assert.equal(reply.isError === true, refused, description.slice(0, 20));
+    assert.equal(fake.calls.some(([m, p]) => m === "POST" && String(p).endsWith("/promote_to_user_story")), !refused);
+    assert.equal(fake.calls.some(([m]) => m === "PATCH"), false);
+    await client.close();
+  }
+});
+
+function moveFixture(tasks: Array<{ id: number; ref: number; project: number; user_story: number | null; status: number; milestone: number | null; version: number }>) {
+  const state = new Map(tasks.map((task) => [task.id, { ...task }]));
+  const destination = { id: 300, ref: 33, project: 49, milestone: 12 };
+  const fake = fakeClient();
+  fake.get = async (path, params) => {
+    fake.calls.push(["GET", path, params]);
+    if (path === "/userstories/by_ref") return destination;
+    if (path === "/tasks/by_ref") return [...state.values()].find((task) => task.ref === params.ref)!;
+    const id = Number(path.slice("/tasks/".length));
+    if (path === `/tasks/${id}` && state.has(id)) return { ...state.get(id) };
+    throw new Error(`unexpected GET ${path}`);
+  };
+  fake.patch = async (path, body) => {
+    fake.calls.push(["PATCH", path, body]);
+    const id = Number(path.slice("/tasks/".length));
+    const current = state.get(id);
+    if (path !== `/tasks/${id}` || !current || body.version !== current.version) throw new Error(`unexpected PATCH ${path}`);
+    state.set(id, { ...current, ...body, version: current.version + 1 });
+    return { ...state.get(id) };
+  };
+  return { destination, fake, state };
+}
+
+test("moving Tasks between Stories preflights their Sprint and preserves each Task state", async () => {
+  const { fake, state } = moveFixture([
+    { id: 501, ref: 1, project: 49, user_story: 201, status: 7, milestone: 12, version: 3 },
+    { id: 502, ref: 2, project: 49, user_story: 300, status: 8, milestone: 12, version: 4 },
+  ]);
+  const client = await connected(fake);
+  const reply = await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1, 2], user_story_ref: 33 } });
+  const result = JSON.parse(reply.content[0].text);
+  assert.deepEqual(result.moved, [{ ref: 1, from_story: 201, to_story: 300 }]);
+  assert.deepEqual(result.unchanged, [2]);
+  assert.deepEqual(fake.calls.filter(([method]) => method === "PATCH"), [["PATCH", "/tasks/501", { user_story: 300, version: 3 }]]);
+  assert.deepEqual([state.get(501).status, state.get(501).milestone], [7, 12]);
+  await client.close();
+});
+
+test("moving Tasks rejects duplicate refs and a mixed-Sprint batch before any write", async () => {
+  const { fake } = moveFixture([
+    { id: 501, ref: 1, project: 49, user_story: 201, status: 7, milestone: 12, version: 3 },
+    { id: 502, ref: 2, project: 49, user_story: 202, status: 8, milestone: 13, version: 4 },
+  ]);
+  const client = await connected(fake);
+  assert.equal((await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1, 1], user_story_ref: 33 } })).isError, true);
+  const mixed = await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1, 2], user_story_ref: 33 } });
+  assert.equal(mixed.isError, true);
+  assert.match(mixed.content[0].text, /different Sprints; no Tasks were moved/);
+  assert.equal(fake.calls.some(([method]) => method === "PATCH"), false);
+  await client.close();
+});
+
+test("moving a Task reconciles a lost PATCH response after verifying the committed Story link", async () => {
+  const { fake, state } = moveFixture([
+    { id: 501, ref: 1, project: 49, user_story: 201, status: 7, milestone: 12, version: 3 },
+  ]);
+  const patch = fake.patch;
+  fake.patch = async (path, body) => {
+    await patch(path, body);
+    throw new Error("connection lost after commit");
+  };
+  const client = await connected(fake);
+  const reply = await client.callTool({ name: "taiga_tasks_move_to_story", arguments: { project: 49, task_refs: [1], user_story_ref: 33 } });
+  assert.notEqual(reply.isError, true);
+  assert.deepEqual(JSON.parse(reply.content[0].text).moved, [{ ref: 1, from_story: 201, to_story: 300 }]);
+  assert.deepEqual([state.get(501).status, state.get(501).milestone], [7, 12]);
+  await client.close();
 });

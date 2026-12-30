@@ -3,8 +3,12 @@ import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
+import { badDescription, bulkRefused, chosenDescriptionField, descriptionField, type CardContracts } from "./description.js";
+import { descriptionContract } from "@nomos/shared";
 
-export function registerIssueTools(server: McpServer, client: TaigaClient) {
+export function registerIssueTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+  const contract = contracts.issue ?? null;
+  const storyContract = contracts.story === undefined ? descriptionContract("story") : contracts.story;
   server.tool(
     "taiga_issues_list",
     "List issues with optional filters. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
@@ -50,7 +54,7 @@ export function registerIssueTools(server: McpServer, client: TaigaClient) {
     {
       project: z.number().describe("Project ID"),
       subject: z.string().describe("Issue subject"),
-      description: z.string().optional(),
+      description: chosenDescriptionField(contract),
       assigned_to: z.number().optional(),
       blocked_note: z.string().optional(),
       is_blocked: z.boolean().optional(),
@@ -64,6 +68,8 @@ export function registerIssueTools(server: McpServer, client: TaigaClient) {
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
+      const invalid = badDescription("issue", params.description ?? "", contract);
+      if (invalid) return invalid;
       const data = await withUuid(client, "issue", await client.post("/issues", params));
       return {
         content: [
@@ -113,7 +119,7 @@ export function registerIssueTools(server: McpServer, client: TaigaClient) {
     {
       id: z.number().describe("Issue ID"),
       subject: z.string().optional(),
-      description: z.string().optional(),
+      description: (contract === null ? z.string() : descriptionField("Send it only to change it; the new text is checked as a whole.", contract)).optional(),
       assigned_to: z.number().optional(),
       status: z.number().optional(),
       priority: z.number().optional(),
@@ -127,6 +133,10 @@ export function registerIssueTools(server: McpServer, client: TaigaClient) {
       version: z.number().describe("Current version for conflict check"),
     },
     async ({ id, ...body }) => {
+      if (body.description !== undefined) {
+        const invalid = badDescription("issue", body.description, contract);
+        if (invalid) return invalid;
+      }
       const data = await client.patch(`/issues/${id}`, body);
       return {
         content: [
@@ -206,6 +216,12 @@ export function registerIssueTools(server: McpServer, client: TaigaClient) {
       project_id: z.number().describe("Project ID that receives the generated user story"),
     },
     async ({ id, project_id }) => {
+      if (storyContract !== null) {
+        // Taiga copies the Issue description into the new Story, so it is checked before anything exists.
+        const issue = (await client.get(`/issues/${id}`)) as { description?: string | null };
+        const invalid = badDescription("story", issue.description ?? "", storyContract);
+        if (invalid) return invalid;
+      }
       // Verified live (project 48): Taiga answers 200 with the list of generated story REFS, not story objects.
       const refs = (await client.post(`/issues/${id}/promote_to_user_story`, { project_id })) as number[];
       const story = await client.get("/userstories/by_ref", { ref: refs[0], project: project_id });
@@ -221,6 +237,7 @@ export function registerIssueTools(server: McpServer, client: TaigaClient) {
       bulk_issues: z.string().describe("Newline-separated issue subjects"),
     },
     async (params) => {
+      if (contract !== null) return bulkRefused("issue", "taiga_issues_create");
       const data = await withUuid(client, "issue", await client.post("/issues/bulk_create", params));
       return {
         content: [
