@@ -126,6 +126,8 @@ test.describe("with a real Taiga", () => {
     expect(made2.status(), await made2.text()).toBe(201);
     const { id: spreadId } = await made2.json() as { id: string };
     await page.goto(`/#/workflow/${project.id}/${(inForce as unknown as { number: number }).number}`);
+    // The page keeps the tab of the type last edited, and only Tasks have Transitions here.
+    await page.getByRole("tab", { name: "Tasks" }).click();
     await page.getByLabel(/^Transition /).first().focus();
     await page.keyboard.press("Enter");
     const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
