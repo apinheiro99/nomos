@@ -552,7 +552,6 @@ test("taiga_move orders every screen on the real Taiga, without showing position
   };
   const ids = (rows: { id: number }[]) => rows.map((row) => row.id);
   const sprint = await ok<{ id: number }>(claude, "taiga_milestones_create", { project: project.taiga, name: `E2E ${number} order`, estimated_start: "2027-01-01", estimated_finish: "2027-01-15" });
-  const epic = await ok<{ id: number }>(claude, "taiga_epics_create", { project: project.taiga, subject: `E2E ${number} epic` });
   const description = ["Goal", "Context", "Scope", "Acceptance Criteria", "Dependencies"].map((name) => `**${name}**\nE2E.`).join("\n\n");
   const newStory = async (name: string) => (await ok<{ id: number }>(claude, "taiga_userstories_create", { project: project.taiga, subject: `E2E ${number} ${name}`, description })).id;
   const backlog: number[] = [], sprintStories: number[] = [];
@@ -563,7 +562,6 @@ test("taiga_move orders every screen on the real Taiga, without showing position
     await ok(claude, "taiga_userstories_update", { id, version, milestone: sprint.id });
     sprintStories.push(id);
   }
-  for (const user_story of backlog) await ok(claude, "taiga_epics_related_userstories_add", { epic_id: epic.id, user_story });
   for (const name of ["A", "B", "C"]) await ok(claude, "taiga_tasks_create", { project: project.taiga, user_story: sprintStories[0], subject: `E2E ${number} ${name}`, description: TASK_DESCRIPTION });
   const membership = async () => {
     const of = (rows: Item[]) => rows.map((r) => [r.id, r.status, r.milestone, r.user_story ?? null]).sort((a, b) => a[0]! - b[0]!);
@@ -572,21 +570,23 @@ test("taiga_move orders every screen on the real Taiga, without showing position
   const before = await membership();
 
   /** Moves the last of the list to the top, and the screen list must then show exactly that. */
-  const toTop = async (kind: string, container_id: number, shown: () => Promise<number[]>) => {
+  const toTop = async (kind: "task" | "story", shown: () => Promise<number[]>) => {
     const was = await shown(), id = was.at(-1)!;
-    const moved = await ok<{ order: number[]; verified: boolean }>(claude, "taiga_move", { kind, id, container_id, before_id: was[0] });
+    const moved = await ok<{ order: number[]; verified: boolean }>(claude, "taiga_move", { kind, id, position: 1 });
     const want = [id, ...was.slice(0, -1)];
     assert.equal(moved.verified, true, kind);
     assert.deepEqual(moved.order, want, kind);
     assert.deepEqual(await shown(), want, kind);
     return want;
   };
-  const tasks = await toTop("task", sprint.id, async () => ids(await listed("taiga_tasks_list", { milestone: sprint.id })));
+  const tasks = await toTop("task", async () => ids(await listed("taiga_tasks_list", { milestone: sprint.id })));
   assert.deepEqual(ids(await listed("taiga_tasks_list", { user_story: sprintStories[0] })), tasks, "the Story page follows the Taskboard");
-  await toTop("story_in_backlog", project.taiga, async () => ids(await listed("taiga_userstories_list", { project: project.taiga, milestone__isnull: true })));
-  await toTop("story_in_sprint", sprint.id, async () => ids(await listed("taiga_userstories_list", { milestone: sprint.id })));
   const { status } = await ok<Item>(claude, "taiga_userstories_get", { id: backlog[0] });
-  await toTop("story_in_kanban", status, async () => ids(await listed("taiga_userstories_list", { project: project.taiga, status })));
-  await toTop("story_in_epic", epic.id, async () => ids(await listed("taiga_userstories_list", { epic: epic.id })));
+  const kanban = async () => ids(await listed("taiga_userstories_list", { project: project.taiga, status }));
+  const among = async (of: number[]) => (await kanban()).filter((id) => of.includes(id));
+  for (const [stories, filter] of [[backlog, { project: project.taiga, milestone__isnull: true }], [sprintStories, { milestone: sprint.id }]] as const) {
+    const moved = await toTop("story", async () => ids(await listed("taiga_userstories_list", filter)));
+    assert.deepEqual(await among(stories), moved, "the Kanban column follows");
+  }
   assert.deepEqual(await membership(), before, "status, Sprint and Story of every card stay");
 });

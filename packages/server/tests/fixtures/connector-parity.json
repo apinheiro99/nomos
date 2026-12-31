@@ -1,7 +1,7 @@
 {
  "source": "legacy Taiga MCP, tool-access.json at commit eacac0626b415e04edfffda757c5b71ca56a10b2 (read and write lists; names only)",
  "dispositions": [
-    { "kind": "obsolete", "reason": "The Sprint follows the Kanban order, so a direct write of the Sprint order would be undone; taiga_move(story_in_sprint) writes both screens.", "tools": ["taiga_userstories_bulk_update_sprint_order"] },
+    { "kind": "obsolete", "reason": "The Sprint follows the Kanban order, so a direct write of the Sprint order would be undone; taiga_move writes both screens.", "tools": ["taiga_userstories_bulk_update_sprint_order"] },
   {
    "kind": "renamed",
    "reason": "Legacy taiga_workflow_transition (tools.ts, entity task/userstory/epic, typed artifact, comment path, merge_context signing). nomos_execute_transition (executions.ts) carries the Task move: transition table, actor permission, owner, typed artifact written in the same write, assignee by receiver. Not carried: Story and Epic transitions (Story transitions are not carried yet; Epic status stays a plain CRUD update), the free comment path, the Ed25519 merge authorization (obsolete, Git is a NOMOS capability).",

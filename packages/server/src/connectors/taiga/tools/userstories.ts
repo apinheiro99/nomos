@@ -154,7 +154,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
   );
 
   // Sprint -> Backlog: the supported way to clear a Story's Sprint. taiga_userstories_update only accepts a
-  // numeric milestone and taiga_move(story_in_sprint) only reorders inside a Sprint.
+  // numeric milestone and taiga_move only reorders inside a Sprint.
   server.tool(
     "taiga_userstory_move_to_backlog",
     "Return an existing User Story from its Sprint to the Backlog in one call (Sprint assignment is the milestone; a Story with no milestone is in the Backlog). Reads the Story, clears the milestone with its current version, rereads and fails closed unless milestone is null, and keeps a valid backlog_order (assigns the end of the Backlog only if it has none). Story id/ref/status/content/history and child Tasks are untouched (no delete/recreate). A Story already in the Backlog is a no-op with zero writes. A stale version or API error is never retried: after a failed PATCH the Story is reread once, and if the milestone is already null (the write committed but the response failed) the call continues as a verified success with reconciled:true; otherwise it is an explicit failure.",

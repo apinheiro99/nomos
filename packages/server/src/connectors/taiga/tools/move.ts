@@ -1,133 +1,142 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
-import { followKanbanOrder, wouldMoveATask, writeKanbanOrder, writeSprintOrder } from "../order-sync.js";
-import { inPlace, readScreen, type Row, type Screen } from "../screen.js";
+import { wouldMoveATask, writeKanbanOrder, writeSprintOrder } from "../order-sync.js";
+import { inPlace, readScreen, type Row } from "../screen.js";
 
 const asResult = (body: unknown, isError = false) => ({
   ...(isError ? { isError: true as const } : {}),
   content: [{ type: "text" as const, text: JSON.stringify(body) }],
 });
 const ids = (rows: Row[]) => rows.map((r) => r.id);
+const same = (a: Row[], b: Row[]) => ids(a).join() === ids(b).join();
+// The other screen takes the same relative order, for the items both show.
+const like = (list: Row[], seq: Row[]) => {
+  const shown = new Set(ids(list));
+  return inPlace(list, seq.filter((row) => shown.has(row.id)));
+};
+type Intent = { position?: number; direction?: "up" | "down"; before_id?: number; after_id?: number };
 
-// Where the moved item lands: next to an anchor, on its before/after side.
-function plan(items: Row[], id: number, a: { direction?: string; before_id?: number; after_id?: number }) {
+// The list with the item where it was asked to be.
+function plan(items: Row[], id: number, a: Intent) {
   const idx = items.findIndex((i) => i.id === id);
   if (idx < 0) return { error: "not_in_container" as const };
-  let anchor: Row | undefined;
-  let side: "before" | "after";
-  if (a.direction === "up" || a.direction === "down") {
-    anchor = items[a.direction === "up" ? idx - 1 : idx + 1];
-    side = a.direction === "up" ? "before" : "after";
-    if (!anchor) return { noop: a.direction === "up" ? "already_first" : "already_last" };
-  } else {
-    side = a.before_id !== undefined ? "before" : "after";
-    anchor = items.find((i) => i.id === (a.before_id ?? a.after_id));
-    if (!anchor) return { error: "anchor_not_in_container" as const };
-    if (anchor.id === id) return { error: "anchor_is_self" as const };
-  }
   const rest = items.filter((i) => i.id !== id);
-  const at = rest.findIndex((i) => i.id === anchor!.id) + (side === "after" ? 1 : 0);
+  let at: number;
+  if (a.position !== undefined) {
+    if (a.position > items.length) return { error: "position_out_of_range" as const };
+    at = a.position - 1;
+  } else if (a.direction) {
+    if (a.direction === "up" && idx === 0) return { noop: "already_first" };
+    if (a.direction === "down" && idx === items.length - 1) return { noop: "already_last" };
+    at = a.direction === "up" ? idx - 1 : idx + 1;
+  } else {
+    const anchor = a.before_id ?? a.after_id;
+    if (anchor === id) return { error: "anchor_is_self" as const };
+    const found = rest.findIndex((i) => i.id === anchor);
+    if (found < 0) return { error: "anchor_not_in_container" as const };
+    at = found + (a.before_id !== undefined ? 0 : 1);
+  }
   const seq = [...rest.slice(0, at), items[idx], ...rest.slice(at)];
-  if (ids(seq).join() === ids(items).join()) return { noop: "already_in_place" };
-  return { seq };
+  return same(seq, items) ? { noop: "already_in_place" } : { seq };
 }
 
 export function registerMoveTools(server: McpServer, client: TaigaClient) {
   server.tool(
     "taiga_move",
-    "Move a Task or Story by intent (direction up/down, or before_id/after_id) in the order the screen shows; raw positions are never used. kind task = its Taskboard cell (same Story and status; container_id = Sprint), and the Story page Task list follows; story_in_sprint (container_id = Sprint); story_in_backlog (container_id = Project); story_in_kanban (container_id = the Story's status, within its swimlane; the Sprint follows the Kanban, so Stories of one Sprint move there too); story_in_epic (container_id = Epic); sprint = the list of Sprints, which cannot be reordered. Re-reads after writing and returns the verified order; boundary and in-place moves write nothing.",
+    "Move a Task or a Story to another place in the order the screen shows. Say only what it is, which one, and where: position (1 = top), direction, before_id or after_id. NOMOS finds the lists. A Task moves in its Taskboard cell (same Story and status) and on the Story page; outside a Sprint, in its Story's list. A Story moves in its Sprint and in its Kanban column together (outside a Sprint: Backlog and Kanban column); position counts in the Sprint list (or Backlog). Re-reads after writing and answers verified; a move to where it already is writes nothing.",
     {
-      kind: z.enum(["task", "story_in_sprint", "story_in_backlog", "story_in_kanban", "story_in_epic", "sprint"]),
-      id: z.number().describe("ID of the item to move (Task, Story or Sprint ID)"),
-      container_id: z.number().describe("Sprint ID for task/story_in_sprint; Project ID for story_in_backlog and sprint; status ID for story_in_kanban; Epic ID for story_in_epic"),
+      kind: z.enum(["task", "story"]),
+      id: z.number().describe("ID of the Task or Story to move"),
+      position: z.number().int().min(1).optional().describe("New place in the list, 1 = top"),
       direction: z.enum(["up", "down"]).optional(),
-      before_id: z.number().optional().describe("Place the item right before this sibling ID"),
-      after_id: z.number().optional().describe("Place the item right after this sibling ID"),
+      before_id: z.number().optional().describe("Place it right before this one"),
+      after_id: z.number().optional().describe("Place it right after this one"),
     },
-    async ({ kind, id, container_id, direction, before_id, after_id }) => {
-      const intents = [direction, before_id, after_id].filter((x) => x !== undefined).length;
-      if (intents !== 1) return asResult({ moved: false, code: "invalid_intent", message: "Provide exactly one of direction, before_id, after_id." }, true);
-      if (kind === "sprint") {
-        return asResult({ moved: false, code: "sprint_order_unsupported", message: "The list of Sprints follows their dates and cannot be reordered." }, true);
+    async ({ kind, id, ...intent }) => {
+      if (Object.values(intent).filter((x) => x !== undefined).length !== 1) {
+        return asResult({ moved: false, code: "invalid_intent", message: "Provide exactly one of position, direction, before_id, after_id." }, true);
       }
       const fail = (code: string) => asResult({ moved: false, code }, true);
-      // Plan on what the screen shows, write, and read the screen again.
-      // `storyPage` is the second screen of a Task move: the same Tasks, as the Story page lists them.
-      const move = async (read: () => Promise<Row[]>, write: (seq: Row[]) => Promise<string | void>, storyPage?: () => Promise<number[]>) => {
-        const items = await read();
-        const p = plan(items, id, { direction, before_id, after_id });
-        if ("error" in p) return fail(p.error!);
-        if ("noop" in p) return asResult({ moved: false, noop: p.noop, order: ids(items) });
-        let refused: string | void;
+      // `shows` reads every screen the write touches: the answer says they agree only after reading them again.
+      const apply = async (items: Row[], seq: Row[], write: () => Promise<void>, shows: () => Promise<Record<string, number[]>>, want: Record<string, number[]>) => {
         try {
-          refused = await write(p.seq!);
+          await write();
         } catch (error) {
           // Writes are not one transaction: say what the screens show now, so a half-done move is seen.
-          const order = ids(await read());
-          return asResult({ moved: order.join() !== ids(items).join(), code: "write_failed", message: (error as Error).message, verified: false, order, ...(storyPage ? { story_page: await storyPage() } : {}) }, true);
+          const now = await shows();
+          const moved = now.order!.join() !== ids(items).join();
+          return asResult({ moved, code: "write_failed", message: (error as Error).message, verified: false, ...now }, true);
         }
-        if (refused) return fail(refused);
-        const order = ids(await read());
-        const verified = order.join() === ids(p.seq!).join() && (!storyPage || (await storyPage()).join() === order.join());
-        return asResult({ moved: true, order, verified }, !verified);
+        const now = await shows();
+        const verified = Object.entries(want).every(([screen, list]) => now[screen]!.join() === list.join());
+        return asResult({ moved: true, order: now.order, verified }, !verified);
       };
+      const refuse = (p: { error?: string; noop?: string }, items: Row[]) => (p.error ? fail(p.error) : asResult({ moved: false, noop: p.noop, order: ids(items) }));
       const numbered = (rows: Row[]) => rows.map((t, i) => ({ task_id: t.id, order: i + 1 }));
 
       if (kind === "task") {
-        const task = (await client.get(`/tasks/${id}`)) as { project: number; milestone: number; status: number; user_story: number | null };
-        if (task.milestone !== container_id) return fail("container_is_not_the_task_sprint");
-        const board = () => readScreen(client, { taskboard: container_id });
-        const cell = (t: Row) => t.status === task.status && t.user_story === task.user_story;
-        const story = task.user_story;
-        return move(
-          async () => (await board()).filter(cell),
-          async (seq) => {
-            // The whole status column is numbered, so no Task of another Story is shifted or left tied.
-            const column = inPlace((await board()).filter((t) => t.status === task.status), seq);
-            await client.post("/tasks/bulk_update_taskboard_order", { project_id: task.project, status_id: task.status, milestone_id: container_id, bulk_tasks: numbered(column) });
+        const task = (await client.get(`/tasks/${id}`)) as { project: number; milestone: number | null; status: number; user_story: number | null };
+        const { milestone, user_story: story } = task;
+        if (milestone === null && story === null) return fail("task_is_in_no_list");
+        const board = () => readScreen(client, { taskboard: milestone! });
+        const cell = (t: Row) => (milestone === null ? true : t.status === task.status && t.user_story === story);
+        const read = async () => (await (milestone === null ? readScreen(client, { storyPage: story! }) : board())).filter(cell);
+        const page = milestone !== null && story !== null ? async () => ids((await readScreen(client, { storyPage: story })).filter(cell)) : undefined;
+        const items = await read();
+        const p = plan(items, id, intent);
+        if (!p.seq) return refuse(p, items);
+        const seq = p.seq;
+        return apply(
+          items,
+          seq,
+          async () => {
+            if (milestone !== null) {
+              // The whole status column is numbered, so no Task of another Story is shifted or left tied.
+              const column = inPlace((await board()).filter((t) => t.status === task.status), seq);
+              await client.post("/tasks/bulk_update_taskboard_order", { project_id: task.project, status_id: task.status, milestone_id: milestone, bulk_tasks: numbered(column) });
+            }
             if (story === null) return;
-            const sprintTasks = (await client.getKeeping(["us_order"], "/tasks", { milestone: container_id, order_by: "us_order" })) as Row[];
-            await client.post("/tasks/bulk_update_us_order", { project_id: task.project, milestone_id: container_id, bulk_tasks: numbered(inPlace(sprintTasks, seq)) });
+            const scope = milestone === null ? { user_story: story } : { milestone };
+            const all = (await client.getKeeping(["us_order"], "/tasks", { ...scope, order_by: "us_order" })) as Row[];
+            await client.post("/tasks/bulk_update_us_order", { project_id: task.project, ...(milestone === null ? {} : { milestone_id: milestone }), bulk_tasks: numbered(inPlace(all, seq)) });
           },
-          story === null ? undefined : async () => ids((await readScreen(client, { storyPage: story })).filter(cell)),
+          async () => ({ order: ids(await read()), ...(page ? { story_page: await page() } : {}) }),
+          { order: ids(seq), ...(page ? { story_page: ids(seq) } : {}) },
         );
-      }
-
-      const on = (screen: Screen) => () => readScreen(client, screen);
-      if (kind === "story_in_epic") {
-        // The relation has no id of its own, it is addressed by the Story. Set in ascending order, Taiga's shift never reaches the earlier ones.
-        return move(on({ epic: container_id }), async (seq) => {
-          for (const [i, s] of seq.entries()) await client.patch(`/epics/${container_id}/related_userstories/${s.id}`, { order: i + 1 });
-        });
       }
 
       const story = (await client.get(`/userstories/${id}`)) as { project: number; milestone: number | null; status: number; swimlane: number | null };
-      if (kind === "story_in_kanban") {
-        if (story.status !== container_id) return fail("container_is_not_the_story_status");
-        const column = on({ kanban: { project: story.project, status: container_id } });
-        return move(
-          async () => (await column()).filter((s) => s.swimlane === story.swimlane),
-          async (seq) => {
-            await writeKanbanOrder(client, story.project, container_id, story.swimlane, seq);
-            if (story.milestone !== null) await followKanbanOrder(client, story.project);
-          },
-        );
-      }
-      if (kind === "story_in_backlog") {
-        return move(on({ backlog: container_id }), async (seq) => {
-          if (await wouldMoveATask(client, container_id, seq, null)) return "would_change_a_task_sprint";
-          await client.post("/userstories/bulk_update_backlog_order", { project_id: container_id, bulk_userstories: ids(seq) });
-        });
-      }
-      return move(on({ sprint: container_id }), async (seq) => {
-        if (await wouldMoveATask(client, story.project, seq, container_id)) return "would_change_a_task_sprint";
-        // The Sprint follows the Kanban, so the Story's column is written first, or what is asked here would be undone.
-        const column = (await readScreen(client, { kanban: { project: story.project, status: story.status } })).filter((s) => s.swimlane === story.swimlane);
-        const wanted = inPlace(column, seq.filter((s) => s.status === story.status && s.swimlane === story.swimlane));
-        if (ids(wanted).join() !== ids(column).join()) await writeKanbanOrder(client, story.project, story.status, story.swimlane, wanted);
-        await writeSprintOrder(client, story.project, container_id, seq);
-      });
+      const { project, milestone, status, swimlane } = story;
+      // A Story is on two screens: its Sprint (or the Backlog) and its Kanban column.
+      const readHome = () => readScreen(client, milestone === null ? { backlog: project } : { sprint: milestone });
+      const readColumn = async () => (await readScreen(client, { kanban: { project, status } })).filter((s) => s.swimlane === swimlane);
+      const [home, column] = [await readHome(), await readColumn()];
+      // A neighbour that is not in the Sprint (or Backlog) is looked for in the column.
+      const anchor = intent.before_id ?? intent.after_id;
+      const inColumn = anchor !== undefined && !ids(home).includes(anchor) && ids(column).includes(anchor);
+      const items = inColumn ? column : home;
+      const p = plan(items, id, intent);
+      if (!p.seq) return refuse(p, items);
+      const nextHome = inColumn ? like(home, p.seq) : p.seq;
+      const nextColumn = inColumn ? p.seq : like(column, p.seq);
+      // Checked before the first write, so a refusal leaves both screens as they were.
+      if (!same(home, nextHome) && (await wouldMoveATask(client, project, nextHome, milestone))) return fail("would_change_a_task_sprint");
+      return apply(
+        items,
+        p.seq,
+        async () => {
+          if (!same(column, nextColumn)) await writeKanbanOrder(client, project, status, swimlane, nextColumn);
+          if (same(home, nextHome)) return;
+          if (milestone === null) await client.post("/userstories/bulk_update_backlog_order", { project_id: project, bulk_userstories: ids(nextHome) });
+          else await writeSprintOrder(client, project, milestone, nextHome);
+        },
+        async (): Promise<Record<string, number[]>> => {
+          const [h, c] = [ids(await readHome()), ids(await readColumn())];
+          return inColumn ? { order: c, sprint_or_backlog: h } : { order: h, kanban_column: c };
+        },
+        inColumn ? { order: ids(nextColumn), sprint_or_backlog: ids(nextHome) } : { order: ids(nextHome), kanban_column: ids(nextColumn) },
+      );
     },
   );
 }
