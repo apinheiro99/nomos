@@ -41,12 +41,12 @@ The **Install in Claude Code** action under Notifications is for a notifier toke
 
 ## Configure Codex CLI
 
-Codex CLI, its IDE extension, and ChatGPT desktop on the same host share `~/.codex/config.toml`. Set `NOMOS_MCP_TOKEN` in the process environment using the machine's private secret store, then add this entry to that file. Keep the token value out of `config.toml`:
+Codex CLI, its IDE extension, and ChatGPT desktop on the same host share `~/.codex/config.toml`. Set `NOMOSAUTH` in the process environment using the machine's private secret store, then add this entry to that file. Keep the token value out of `config.toml`:
 
 ```toml
 [mcp_servers.nomos]
 url = "<NOMOS_MCP_URL>/mcp"
-bearer_token_env_var = "NOMOS_MCP_TOKEN"
+bearer_token_env_var = "NOMOSAUTH"
 ```
 
 Restart Codex and run `codex mcp list` or `/mcp` in the Codex TUI. Confirm that NOMOS is connected and that its tool list is present. If the selected Codex execution environment is remote, it also needs access to the named environment variable and endpoint; a variable on the local host is not automatically available remotely.
@@ -62,14 +62,14 @@ Use an HTTP MCP server entry in the user's private Claude configuration (`~/.cla
       "type": "http",
       "url": "<NOMOS_MCP_URL>/mcp",
       "headers": {
-        "Authorization": "Bearer ${NOMOS_MCP_TOKEN}"
+        "Authorization": "Bearer ${NOMOSAUTH}"
       }
     }
   }
 }
 ```
 
-Merge the `nomos` entry into the existing file; do not replace other Claude settings. Set `NOMOS_MCP_TOKEN` in the Claude Code process environment from private credential storage. Then run `claude mcp list`, `claude mcp get nomos`, or `/mcp` in Claude Code and confirm it is connected. If the environment variable is unset or the endpoint is unreachable, discovery fails; diagnose without printing the token.
+Merge the `nomos` entry into the existing file; do not replace other Claude settings. Set `NOMOSAUTH` in the Claude Code process environment from private credential storage. Then run `claude mcp list`, `claude mcp get nomos`, or `/mcp` in Claude Code and confirm it is connected. If the environment variable is unset or the endpoint is unreachable, discovery fails; diagnose without printing the token.
 
 ## Connect ChatGPT
 
