@@ -1,6 +1,6 @@
 ---
 title: NOMOS MCP Operational Reference
-version: 1.1.0
+version: 1.2.0
 updated: 2026-12-31
 status: active
 doc_type: reference
@@ -23,6 +23,8 @@ The live server's MCP `tools/list` response is the runtime contract. Each tool d
 
 The repository source of truth is [`packages/server/mcp-capabilities.json`](../../packages/server/mcp-capabilities.json). It inventories each tool, input field names, access, authority, idempotency, output, and source. The JSON is intentionally concise and does not replace the runtime JSON Schema. Connector tool registrations are in `packages/server/src/connectors/taiga/mutations.ts` and the related connector tool modules.
 
+A field or command that does not exist is an error and nothing is written: there are no aliases and no compatibility. When a call is refused this way, or a tool is missing, refresh the client's tool list (reconnect the MCP server or open a new session) and read the current schema.
+
 ## Choose a tool family
 
 | Need | First tools to inspect | Contract detail |
@@ -30,6 +32,7 @@ The repository source of truth is [`packages/server/mcp-capabilities.json`](../.
 | Find a project or the Connector project it maps to | `nomos_list_projects`, `nomos_list_connector_projects`, `nomos_get_project` | `project_id` is the NOMOS project identifier unless the tool schema says otherwise |
 | Resume or select work | `nomos_get_task_context`, `nomos_next_work_item` | Read current board/card state and execution order from the live result |
 | Check or perform a status change | `nomos_get_transitions`, `nomos_simulate_transition`, `nomos_execute_transition` | Read and supply the exact artifact and revision required by the active workflow |
+| Change the order of a Task or Story | `taiga_move` | `kind` (`task` or `story`), the card `id` and one destination: `position` (1 = top), `direction`, `before_id` or `after_id`. A Story moves on the Sprint (or Backlog) and on the Kanban in the same call |
 | Create or edit cards | `nomos_get_card_contract` plus the matching create/update tool | Use the advertised versioned description contract; creation requires its required sections and assign-to rules |
 | Inspect or update actors and permissions | `nomos_list_actors`, `nomos_save_actors` | Save with the revision returned by the read; administrative permission is required |
 | Work with notifications | `nomos_get_notifications`, `nomos_read_notifications` | Notification pointers prompt a fresh live-state read; they do not authorize a transition |

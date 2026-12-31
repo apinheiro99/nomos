@@ -318,7 +318,7 @@ test("through MCP an agent does only what its permissions say, and never in the 
   assert.deepEqual([refused.decision, refused.steps.at(-1).name], ["DENY", "Permission"]);
   assert.equal(state.writes, 0);
 
-  for (const tool of ["nomos_create_draft", "nomos_save_draft"]) assert.equal((await call(tool, { project_id: id, actor: "Claude", version: 1, revision: 1, document: DEFAULT_WORKFLOW })).code, "permission-denied", tool);
+  for (const [tool, args] of [["nomos_create_draft", {}], ["nomos_save_draft", { version: 1, revision: 1, document: DEFAULT_WORKFLOW }]] as const) assert.equal((await call(tool, { project_id: id, actor: "Claude", ...args })).code, "permission-denied", tool);
   assert.equal((await call("nomos_save_draft", { project_id: id, actor: "Claude", version: 1, revision: 2, document: DEFAULT_WORKFLOW, in_force: true })).code, "permission-denied");
   await allow("Claude", ["read", "execute", "administrator"]);
   const draft = await call("nomos_create_draft", { project_id: id, actor: "Claude" });
