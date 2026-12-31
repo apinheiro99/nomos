@@ -1,5 +1,6 @@
+import type { GovernedItem } from "@nomos/shared";
 import type {
-  ActivationPlan, ActorDirectory, Retention, TemplateUse, CardTemplates, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, Project,
+  ActivationPlan, ActorDirectory, Retention, TemplateUse, ProjectCard, NewTemplate, TemplateChanges, TemplateLibrary, TemplateVersion, AgentLogin, AgentToken, ApiProblem, AuditEvent, AuditFilter, AuditPage, BuildInfo, ConnectorLogin, ConnectorProject, ConnectorStatus, CreatedAgentToken, CreatedNotifierToken, DefaultWorkflow, Drift, Execution, ItemTransitions, NewProject, ProjectEdit, Project,
   NotificationSettings, StoredTemplate, SystemStatus, Wake, WorkflowDocument, WorkflowVersion,
 } from "@nomos/shared";
 
@@ -27,12 +28,13 @@ export interface NomosApi {
   projects: {
     list(): Promise<Project[]>;
     /** What the Connector has right now. Rejects with 502 when it does not answer: never an empty list. */
-    statuses(projectId: string): Promise<ConnectorStatus[]>;
-    /** Story statuses the Connector has right now. */
-    storyStatuses(projectId: string): Promise<ConnectorStatus[]>;
+    statuses(projectId: string, type?: GovernedItem): Promise<ConnectorStatus[]>;
     /** Connector projects that are not under NOMOS yet. */
     available(): Promise<ConnectorProject[]>;
     create(input: NewProject, idempotencyKey: string): Promise<Project>;
+    /** Every project of the Connector, the ones under NOMOS included. */
+    connectorProjects(): Promise<ConnectorProject[]>;
+    update(projectId: string, change: ProjectEdit): Promise<Project>;
   };
   /** What a new project is born with. Changing it never changes a project that exists. */
   template: {
@@ -52,7 +54,7 @@ export interface NomosApi {
     preview(id: string, changes: TemplateChanges): Promise<{ version: string; level: NonNullable<TemplateChanges["level"]> }>;
     revise(id: string, changes: TemplateChanges): Promise<TemplateVersion>;
     setStartsRound(id: string, startsRound: boolean): Promise<TemplateLibrary>;
-    setCards(cards: CardTemplates): Promise<TemplateLibrary>;
+    setProjectCard(projectId: string, card: ProjectCard): Promise<TemplateLibrary>;
     /** One version, or the whole template. */
     /** `replacement` takes the place of what is deleted wherever it is used. */
     remove(id: string, version?: string, replacement?: Replacement): Promise<TemplateLibrary>;

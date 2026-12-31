@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission } from "@nomos/shared";
+import { ActorDirectory, ArtifactInput, AuditFilter, CardTemplates, ProjectCard, GovernedItem, ItemType, NewProject, NotificationSettings, ProjectTemplate, WorkflowDocument, WorkflowName, NewTemplate, TemplateChanges, DraftTemplate, type Permission, ITEM_LABEL } from "@nomos/shared";
 import { Problem } from "./problem.js";
 import { TemplateRemap } from "./projects/projects.js";
 import type { UseCases } from "./use-cases.js";
@@ -21,7 +21,7 @@ async function answer(work: () => Promise<unknown>) {
 
 const project_id = z.string().describe("NOMOS project id");
 const version = z.number().int().positive();
-const governed = GovernedItem.default("task").describe("Whether the number is of a Task or of a Story");
+const governed = GovernedItem.default("task").describe("The type of item the number is of");
 const acting = z.string().optional().describe("Who you are: name of an agent of the project. Leave it out when you have your own token");
 
 export function registerNomosTools(server: McpServer, { projects, workflows, actors, activations, executions, simulate, notifications, templates, retention, agents, audit, system }: UseCases, caller?: string, agent?: string): void {
@@ -55,6 +55,9 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   server.tool("nomos_create_project", "Put a project under NOMOS. With start=template NOMOS also creates it in the Connector, with a copy of the default workflow (its statuses and colors) and the actors and lists of the project template. Nothing is in force until you activate the workflow.",
     { name: z.string(), start: NewProject.shape.start.default("template").describe("template: new Connector project; import: take over an existing one with its statuses; blank: take over one with an empty workflow"), connector_project: z.string().optional().describe("Id in the Connector, for import and blank"), idempotency_key: z.string().min(1).max(200).describe("Repeat the same key when retrying") },
     (a) => answer(() => projects.create({ name: a.name, start: a.start, connectorProject: a.connector_project }, a.idempotency_key, caller ?? AUTHOR)));
+  server.tool("nomos_update_project", "Rename a NOMOS project or link it to another Connector project. No template is applied and no card is moved.",
+    { project_id, actor: acting, name: z.string(), connector_project: z.string().describe("Id in the Connector") },
+    (a) => answer(async () => projects.update(a.project_id, { name: a.name, connectorProject: a.connector_project }, (await me(a.project_id, a.actor, "administrator")).name)));
   server.tool("nomos_apply_template", "Bring the Connector project of a NOMOS project to the project template: modules, epic and issue lists, colors and UUIDs (Task and Story statuses belong to its workflow). The default is a dry run that only lists the changes. A value that still holds cards blocks everything until remap says where they go.",
     { project_id, actor: acting, dry_run: z.boolean().default(true), remap: TemplateRemap.optional().describe('By list and name, for example {"task-statuses": {"Old name": "Template name"}}') },
     (a) => answer(async () => projects.applyTemplate(a.project_id, { dryRun: a.dry_run, remap: a.remap }, (await me(a.project_id, a.actor, "administrator")).name)));
@@ -116,7 +119,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   read("nomos_get_notification_settings", "The wake texts and intervals.", () => notifications.settings());
   read("nomos_list_wakes", "The latest wakes reported by the clients, newest first.", () => notifications.wakes());
   projectRead("nomos_list_workflow_versions", "Every workflow version of a project, newest first, with status and revision.", (id) => workflows.versions(id));
-  projectRead("nomos_list_story_statuses", "The Story statuses the Connector has right now.", (id) => projects.liveStoryStatuses(id));
+  for (const type of ["story", "epic", "issue"] as const) projectRead(`nomos_list_${type}_statuses`, `The ${ITEM_LABEL[type]} statuses the Connector has right now.`, (id) => projects.liveStatuses(id, type));
   projectRead("nomos_get_drift", "How the Connector differs from the workflow in force. null: nothing is in force.", (id) => activations.drift(id));
   server.tool("nomos_get_activation_plan", "What putting a workflow version in force would change and what blocks it. It writes nothing.",
     { project_id, actor: acting, version }, (a) => answer(async () => { await me(a.project_id, a.actor, "read"); return activations.plan(a.project_id, a.version); }));
@@ -145,6 +148,7 @@ export function registerNomosTools(server: McpServer, { projects, workflows, act
   setting("nomos_delete_template", "Delete one version of a template, or the whole template when version is left out. It can be restored while retention keeps it. A template in use needs a replacement.",
     { id: z.string(), version: z.string().optional(), replacement: z.object({ id: z.string(), version: z.string() }).optional() }, (a) => templates.remove(a.id as string, a.version as string | undefined, a.replacement));
   setting("nomos_set_card_templates", "Choose the description template of each card type. null: none.", { cards: CardTemplates }, (a) => templates.setCards(a.cards));
+  setting("nomos_set_project_card_template", "Choose the template version one project writes a type of card with. template null: none.", { project_id, ...ProjectCard.shape }, (a) => templates.setProjectCard(a.project_id as string, { type: a.type, template: a.template }));
   setting("nomos_save_project_template", "Replace the template new projects are created with. It fails if it changed after the revision you read.",
     { revision: version.describe("Revision you read"), template: ProjectTemplate }, (a) => templates.save(a.template, a.revision as number));
   setting("nomos_set_retention", "Set for how many days deleted items are kept.", { days: z.number().int().min(0).max(3650) }, (a) => retention.setDays({ days: a.days }));

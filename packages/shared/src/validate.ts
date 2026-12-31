@@ -1,23 +1,23 @@
 import { DEFAULT_ACTOR, findPill, isAssign, pillParams } from "./pills.ts";
-import type { ActorDirectory, ConnectorStatus } from "./project.ts";
-import { GovernedItem, type WorkflowDocument } from "./workflow.ts";
+import type { ActorDirectory } from "./project.ts";
+import { GovernedItem, ITEM_LABEL, type ItemStatuses, type WorkflowDocument } from "./workflow.ts";
 
 export type Target = { type: "state" | "transition"; id: string };
 export type Problem = { severity: "error" | "warning"; code: string; message: string; target: Target | null };
 
 export type ValidationContext = {
   capabilities: readonly string[];
-  /** Ids of the Task statuses that exist in the Connector. */
-  statuses: readonly string[];
-  /** Ids of the Story statuses. */
-  storyStatuses?: readonly string[];
+  /** Ids of the statuses that exist in the Connector, by the type of item. */
+  statuses: Partial<Record<GovernedItem, readonly string[]>>;
   /** Ids of the actors of the project. */
   actors: readonly string[];
 };
 
 /** The one builder of what a document is checked against. */
-export const validationContext = (capabilities: readonly string[], statuses: readonly ConnectorStatus[], storyStatuses: readonly ConnectorStatus[], directory: ActorDirectory): ValidationContext =>
-  ({ capabilities, statuses: statuses.map((s) => s.id), storyStatuses: storyStatuses.map((s) => s.id), actors: directory.actors.map((a) => a.id) });
+export const validationContext = (capabilities: readonly string[], statuses: ItemStatuses, directory: ActorDirectory): ValidationContext => ({
+  capabilities, actors: directory.actors.map((a) => a.id),
+  statuses: Object.fromEntries(Object.entries(statuses).map(([type, list]) => [type, list.map((s) => s.id)])),
+});
 
 /** Pure validation of a workflow document. The UI uses it to warn, the server to decide. Errors block activation. */
 export function validateWorkflow(doc: WorkflowDocument, context: ValidationContext): Problem[] {
@@ -26,18 +26,18 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
   const states = new Map(doc.states.map((s) => [s.id, s]));
   const name = (id: string) => states.get(id)?.name ?? "a missing State";
 
-  // Tasks and Stories are two lists of States in one document: each is checked on its own.
+  // Each type of item has its own list of States in the document: each is checked on its own.
   for (const type of GovernedItem.options) {
     const of = doc.states.filter((s) => s.itemType === type);
-    if (type === "story" && of.length === 0) continue;
+    if (type !== "task" && of.length === 0) continue;
     const initial = of.filter((s) => s.initial);
-    const what = type === "story" ? "Story State" : "State";
+    const what = type === "task" ? "State" : `${ITEM_LABEL[type]} State`;
     if (initial.length === 0) report("error", "initial-missing", `Choose the initial ${what}.`);
     for (const s of initial.slice(1)) report("error", "initial-duplicate", `Only one ${what} can be initial: ${initial[0].name} already is.`, { type: "state", id: s.id });
 
     const names = new Set<string>();
     const statuses = new Set<string>();
-    const known = type === "story" ? context.storyStatuses ?? [] : context.statuses;
+    const known = context.statuses[type] ?? [];
     for (const s of of) {
       const target: Target = { type: "state", id: s.id };
       const key = s.name.trim().toLowerCase();
@@ -67,7 +67,7 @@ export function validateWorkflow(doc: WorkflowDocument, context: ValidationConte
     const target: Target = { type: "transition", id: t.id };
     const label = `${name(t.from)} → ${name(t.to)}`;
     if (!states.has(t.from) || !states.has(t.to)) report("error", "transition-dangling", `${label} points to a State that does not exist.`, target);
-    else if (states.get(t.from)!.itemType !== states.get(t.to)!.itemType) report("error", "transition-mixed", `${label} joins a Task State and a Story State.`, target);
+    else if (states.get(t.from)!.itemType !== states.get(t.to)!.itemType) report("error", "transition-mixed", `${label} joins States of two types of item.`, target);
     const pair = JSON.stringify([t.from, t.to]);
     if (pairs.has(pair)) report("error", "transition-duplicate", `${label} exists more than once.`, target);
     pairs.add(pair);

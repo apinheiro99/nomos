@@ -1,10 +1,10 @@
+import { TaigaName } from "../components/taiga-name.tsx";
 import { useQuery } from "@tanstack/react-query";
 import type { Project } from "@nomos/shared";
 import { keys, useApi, useDrift, useSystem, useVersions } from "../api/context.ts";
 import { Result } from "../components/result.tsx";
 import { Badge, LinkButton, Loaded, Panel, When } from "../components/ui.tsx";
 import { hrefTo } from "../router.ts";
-import { MoveTask } from "../components/move-task.tsx";
 
 export function Overview({ project }: { project: Project }) {
   const api = useApi();
@@ -31,7 +31,7 @@ export function Overview({ project }: { project: Project }) {
         <Loaded query={system}>{({ connector }) => (
           <Panel title="Connector" actions={<Badge tone={connector.status === "ok" ? "ok" : "bad"}>{connector.status === "ok" ? "Healthy" : "Needs attention"}</Badge>}>
             <p className="stat">{connector.name}</p>
-            <p className="muted">Project {project.connectorProject}</p>
+            <p className="muted"><TaigaName id={project.connectorProject} /></p>
           </Panel>
         )}</Loaded>
         <Loaded query={uncertain}>{() => (
@@ -41,7 +41,6 @@ export function Overview({ project }: { project: Project }) {
           </Panel>
         )}</Loaded>
       </div>
-      <MoveTask project={project} />
       <Loaded query={recent}>{({ items }) => (
         <Panel title="Latest decisions" actions={<LinkButton weight="tertiary" href={hrefTo("audit", project.id)}>See all</LinkButton>}>
           {items.length === 0 ? <p className="muted">No decisions yet. They appear here when someone moves work through NOMOS.</p> : (

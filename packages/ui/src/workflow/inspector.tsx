@@ -70,6 +70,8 @@ const Outline = ({ title, items, onSelect }: { title: string; items: { id: strin
 
 function StateInspector({ document, project, statuses, state, onEdit, onConnect, onSelect, onDelete }: Props & { state: WorkflowState }) {
   const update = (patch: Extract<Edit, { type: "update-state" }>["patch"]) => onEdit({ type: "update-state", id: state.id, patch });
+  const gone = Boolean(statuses && state.connectorStatus && !statuses.some((s) => s.id === state.connectorStatus));
+  const suggested = gone ? statuses!.find((s) => s.name.toLowerCase() === state.name.toLowerCase()) : undefined;
   const outgoing = document.transitions.filter((t) => t.from === state.id);
   const free = document.states.filter((s) => s.id !== state.id && !outgoing.some((t) => t.to === s.id));
   const check = (label: string, key: "initial" | "terminal" | "active", disabled = false) => (
@@ -87,6 +89,12 @@ function StateInspector({ document, project, statuses, state, onEdit, onConnect,
           {statuses?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}</Field>
+      {suggested && (
+        <div>
+          <p className="small">Taiga has a status with the same name: <strong>{suggested.name}</strong></p>
+          <Button weight="primary" onClick={() => update({ connectorStatus: suggested.id })}>Use {suggested.name}</Button>
+        </div>
+      )}
       <fieldset className="fieldset">
         <legend>Role</legend>
         {check("Initial: work starts here", "initial", state.initial)}

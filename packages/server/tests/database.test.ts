@@ -5,6 +5,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { runner } from "node-pg-migrate";
 import { migrate } from "../dist/db/migrate.js";
 import { createPool } from "../dist/db/project-lock.js";
 import { parseNomosHttpConfig, startNomosHttpServer } from "../dist/http.js";
@@ -35,6 +36,29 @@ test("migrations: a broken one is an error and leaves nothing behind", needsData
   writeFileSync(path.join(broken, "0001_broken.sql"), "-- Up Migration\nCREATE TABLE half (id int);\nSELECT no_such_function();\n");
   await assert.rejects(migrate(pool, broken), /no_such_function/);
   assert.equal((await pool.query("SELECT to_regclass('half') AS t")).rows[0].t, null);
+}));
+
+test("migrations: 0029 and 0030 roll back to the schema of 0028 and apply again", needsDatabase, () => withDatabase(async (pool) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "nomos-migrations-"));
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f < "0031")) cpSync(path.join(MIGRATIONS, file), path.join(dir, file));
+  const schema = async () => (await pool.query(`SELECT to_regclass('project_card_templates') IS NOT NULL AS cards,
+    (SELECT string_agg(pg_get_constraintdef(oid), ' ' ORDER BY conname) FROM pg_constraint WHERE conname IN ('notifications_item_kind_check', 'transition_executions_item_type_check')) AS checks`)).rows[0];
+  await migrate(pool, dir);
+  const upgraded = await schema();
+  assert.ok(upgraded.cards);
+  assert.match(upgraded.checks, /epic.*issue.*epic.*issue/);
+  const client = await pool.connect();
+  try {
+    await runner({ dbClient: client, dir, direction: "down", count: 2, migrationsTable: "pgmigrations", log: () => {} });
+  } finally {
+    client.release();
+  }
+  const previous = await schema();
+  assert.equal(previous.cards, false);
+  assert.doesNotMatch(previous.checks, /epic|issue/);
+  assert.match(previous.checks, /task.*story.*task.*story/);
+  await migrate(pool, dir);
+  assert.deepEqual(await schema(), upgraded);
 }));
 
 async function freePort() {

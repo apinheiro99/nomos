@@ -9,6 +9,8 @@ export type ProjectData = {
   /** What the Connector has now. */
   statuses: ConnectorStatus[];
   storyStatuses: ConnectorStatus[];
+  epicStatuses?: ConnectorStatus[];
+  issueStatuses?: ConnectorStatus[];
   versions: WorkflowVersion[];
   lastDeleted?: number;
   directory: ActorDirectory;
@@ -34,9 +36,11 @@ export const SYSTEM: SystemStatus = {
 const status = (id: string, name: string, closed = false): ConnectorStatus => ({ id, name, closed });
 const STATUSES = [status("new", "New"), status("doing", "Doing"), status("review", "Review"), status("closed", "Closed", true)];
 
+const STORY_STATUSES = [status("us-new", "New"), status("us-ready", "Ready"), status("us-done", "Done", true)];
+
 export const AVAILABLE: ConnectorProject[] = [
-  { id: "website", name: "Website redesign", statuses: STATUSES },
-  { id: "mobile", name: "Mobile app", statuses: [status("todo", "To Do"), status("progress", "In Progress"), status("done", "Done", true)] },
+  { id: "website", name: "Website redesign", statuses: STATUSES, storyStatuses: STORY_STATUSES },
+  { id: "mobile", name: "Mobile app", statuses: [status("todo", "To Do"), status("progress", "In Progress"), status("done", "Done", true)], storyStatuses: STORY_STATUSES },
 ];
 
 const state = (id: string, name: string, x: number, y: number, flags: Partial<WorkflowState> = {}): WorkflowState => ({

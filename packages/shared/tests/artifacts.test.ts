@@ -52,7 +52,7 @@ test("a model without field rules, as the versions saved before them, keeps acce
 
 test("activation refuses field rules that do not name exactly the sections, and the schema refuses a bad rule", () => {
   const directory = templateDirectory(DEFAULT_TEMPLATE, DEFAULT_WORKFLOW, "someone");
-  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };
+  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: {}, actors: directory.actors.map((a) => a.id) };
   const check = (fieldRules: ArtifactModel["fieldRules"]) => validateWorkflow({ ...DEFAULT_WORKFLOW, artifacts: [...DEFAULT_WORKFLOW.artifacts, model("z", { fieldRules })] }, context).filter((i) => i.code === "artifact-rules");
   assert.equal(check({ One: rule("required"), Two: rule("optional") }).length, 0);
   assert.equal(check(undefined).length, 0);
@@ -89,7 +89,7 @@ test("the pill Template asks for its model, and points only to one that exists",
   assert.match(ask(input({ Objective: "x" })).reason, /misses: Execution Type, Verified baseline/);
   assert.equal(simulate(document, directory, { stateId: "to-do", toId: "cancelled", ownerId: null, actorId: "claude", itemType: "task", artifact: input({}) }).decision, "DENY");
   const broken = { ...document, artifacts: [] };
-  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: [], storyStatuses: [], actors: directory.actors.map((a) => a.id) };
+  const context = { capabilities: ["work_item.read", "work_item.comment"], statuses: {}, actors: directory.actors.map((a) => a.id) };
   assert.ok(validateWorkflow(broken, context).some((i) => i.code === "artifact-unknown"));
 });
 

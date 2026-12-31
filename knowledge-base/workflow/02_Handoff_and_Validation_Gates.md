@@ -1,7 +1,7 @@
 ---
 title: NOMOS Handoff and Validation Gates
-version: 1.2.0
-updated: 2026-12-23
+version: 1.3.0
+updated: 2026-12-31
 status: active
 doc_type: procedure
 domain: nomos-workflow
@@ -12,6 +12,13 @@ rag:
 ---
 
 # NOMOS Handoff and Validation Gates
+
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 1.3.0 | 2026-12-31 | Require validation claims to be checked against primary evidence |
+| 1.2.0 | 2026-12-23 | Existing handoff and validation gates |
 
 ## Objective
 
@@ -68,6 +75,10 @@ When Claude requests Validation, GPT independently verifies:
 8. Story-branch CI after integration/push.
 
 GPT executes feasible independent tests and investigations before returning work. A missing test result is not by itself a code defect: inspect existing coverage, run the relevant checks, and identify the root cause and responsibility (GPT planning, Claude implementation, or GPT validation). If product code or product tests need changes, return to In Progress with a bounded Correction Blueprint, regardless of who caused the problem. GPT does not repair product code or write product tests. If a required external gate cannot run yet, record the blocker rather than inventing a defect or delegating routine test execution. Claude may investigate only a concrete evidence gap that GPT cannot resolve with available tools or scripts.
+
+### Verify handoff claims against primary evidence
+
+Treat every handoff statement as a claim until its primary evidence is checked. Inspect the exact changed source and test files; verify pipeline status against the reported commit SHA and branch/ref; verify migrations by inspecting the committed up/down SQL and running the repository migration tool through up → down → up on disposable PostgreSQL. A reported rehearsal or green pipeline does not prove a different file, branch, or commit. When evidence conflicts with the handoff, record the observed fact and correct the discrepancy before transitioning.
 
 See [[../operations/02_Canonical_Delivery_Loop|Agent responsibilities and delegation]] for the canonical division of work.
 

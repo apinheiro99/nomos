@@ -317,23 +317,21 @@ test("Tasks and Stories have their own canvas", async ({ page }) => {
   await expect(story("State 1")).toHaveCount(0);
 });
 
-test("Epics and Issues are only shown: rules can be tried and are never saved", async ({ page }) => {
-  await page.goto("/#/workflow/gpt-only");
-  await page.getByRole("tab", { name: "Epics" }).click();
-  await expect(state(page, "Proposed")).toBeVisible();
-  await expect(page.getByText("no rule runs")).toBeVisible();
-  await palette(page).getByRole("button", { name: "All Stories closed" }).click();
-  await transition(page, "Proposed", "Active").focus();
-  await page.keyboard.press("Enter");
-  await expect(inspector(page)).toContainText("All Stories closed");
-  await expectAccessible(page);
-  await page.getByRole("tab", { name: "Issues" }).click();
-  await expect(state(page, "Needs Info")).toBeVisible();
-  await page.getByRole("tab", { name: "Epics" }).click();
-  await transition(page, "Proposed", "Active").focus();
-  await page.keyboard.press("Enter");
-  await expect(inspector(page)).not.toContainText("All Stories closed");
-  await saved(page);
+test("Epics and Issues are edited like Tasks: their States, their Taiga statuses, saved", async ({ page }) => {
+  await page.goto("/#/workflow/empty");
+  for (const [tab, label] of [["Epics", "Epic State"], ["Issues", "Issue State"]]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await palette(page).getByRole("button", { name: "State", exact: true }).click();
+    const added = page.getByRole("group", { name: new RegExp(`^${label} State \\d`) }).or(page.getByLabel(new RegExp(`^${label} State \\d`)));
+    await expect(added.first()).toBeVisible();
+    await added.first().click();
+    const status = inspector(page).getByLabel("Status in Taiga");
+    await status.selectOption({ index: 1 });
+    await saved(page);
+    await revisit(page);
+    await page.getByRole("tab", { name: tab }).click();
+    await expect(added.first()).toBeVisible();
+  }
 });
 
 test("a conflict can also be resolved by taking the other version", async ({ page }) => {
@@ -494,52 +492,48 @@ async function openInForce(page: Page) {
   await expect(inForce).toHaveValue("1");
   await state(page, "State 1").click();
 }
-const editSwitch = (page: Page) => page.getByRole("button", { name: "Edit", exact: true });
+const update = (page: Page) => page.getByRole("button", { name: "Update 1.0.0" });
 const final = (page: Page) => inspector(page).getByLabel("Final: work ends here");
 
-test("#218: the version in force changes only between Edit on and Edit off, and keeps its number", async ({ page }) => {
+test("#254: the version in force is edited at once and changes only on Update, keeping its number", async ({ page }) => {
   await openInForce(page);
-  await expect(editSwitch(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(palette(page).getByRole("button", { name: "State", exact: true })).toBeDisabled();
-  await expect(final(page)).toBeDisabled();
-
-  await editSwitch(page).click();
-  await expect(page.getByRole("status").filter({ hasText: "Editing v1.0.0" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(update(page)).toHaveCount(0);
   await final(page).uncheck();
+  await expect(page.getByRole("status").filter({ hasText: "v1.0.0 is in force and you changed it" })).toBeVisible();
   await expectAccessible(page);
   // Kept while moving between screens, and nothing is in force yet.
   await revisit(page);
   await state(page, "State 1").click();
   await expect(final(page)).not.toBeChecked();
-  await expect(editSwitch(page)).toHaveAttribute("aria-pressed", "true");
 
-  await editSwitch(page).click();
+  await update(page).click();
   await expect(page.getByText("Empty project v1.0.0 is in force with your changes")).toBeVisible();
-  await expect(editSwitch(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(update(page)).toHaveCount(0);
   await expect(final(page)).not.toBeChecked();
   await expect(page.getByRole("combobox", { name: "In force" })).toHaveValue("1");
-  // Off again: nothing takes the screen away from what is in force, undo included.
-  await editSwitch(page).click();
-  await final(page).check();
-  await editSwitch(page).click();
-  await expect(editSwitch(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
-  await page.keyboard.press("Control+z");
-  await expect(final(page)).toBeChecked();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit" }).click();
-  await expect(page.getByText("Workflow 1.0.0 edited in force: State 1")).toHaveCount(2);
+  await expect(page.getByText("Workflow 1.0.0 edited in force: State 1")).toHaveCount(1);
 });
 
-test("#218: an edit that cannot be in force stays in edit mode, and Cancel drops it", async ({ page }) => {
+test("#254: Publish beside Update puts the changes in force as a new version", async ({ page }) => {
   await openInForce(page);
-  await editSwitch(page).click();
+  await final(page).uncheck();
+  await page.getByRole("button", { name: /^Publish 1\./ }).click();
+  await expect(page.getByRole("combobox", { name: "In force" })).toHaveValue("2");
+  await expect(page.getByRole("button", { name: /^Update/ })).toHaveCount(0);
+  await state(page, "State 1").click();
+  await expect(final(page)).not.toBeChecked();
+});
+
+test("#218: an edit that cannot be in force is not saved, and Cancel drops it", async ({ page }) => {
+  await openInForce(page);
   await palette(page).getByRole("button", { name: "State", exact: true }).click();
   await inspector(page).getByLabel("Name").fill("State 1");
   await inspector(page).getByLabel("Name").press("Enter");
-  await editSwitch(page).click();
+  await update(page).click();
   await expect(page.getByRole("alert")).toContainText("Not saved: fix the error under Problems. v1.0.0 stays in force as it was.");
-  await expect(editSwitch(page)).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(canvas(page).getByLabel(/^State /)).toHaveCount(1);
-  await expect(editSwitch(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(update(page)).toHaveCount(0);
 });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PROJECT_SEED, WORKFLOW_SEED } from "./catalog.ts";
 import { Actor, ExecutionType, ItemType, type ActorDirectory, type ConnectorStatus, cumulative } from "./project.ts";
-import { WorkflowDocument, type WorkflowState } from "./workflow.ts";
+import { WorkflowDocument, type WorkflowState, type ItemStatuses } from "./workflow.ts";
 
 // What a new project is born with, apart from its workflow: provisioning facts only. States, transitions, artifacts and card sections belong to the
 // workflow and to nothing else. The template is data: the copy in the database is the one in force, DEFAULT_TEMPLATE, from templates/, only fills an empty one.
@@ -38,8 +38,8 @@ export const DEFAULT_TEMPLATE: ProjectTemplate = ProjectTemplate.parse(PROJECT_S
 export const DEFAULT_WORKFLOW: WorkflowDocument = WorkflowDocument.parse(WORKFLOW_SEED);
 
 /** A copy of a workflow with each State tied to the Connector status of the same name; a status the project does not have stays untied. */
-export function bindStates(document: WorkflowDocument, statuses: readonly ConnectorStatus[] = [], storyStatuses: readonly ConnectorStatus[] = []): WorkflowDocument {
-  const find = (s: WorkflowState) => (s.itemType === "story" ? storyStatuses : statuses).find((c) => c.name === s.name)?.id ?? null;
+export function bindStates(document: WorkflowDocument, statuses: ItemStatuses = {}): WorkflowDocument {
+  const find = (s: WorkflowState) => statuses[s.itemType]?.find((c) => c.name === s.name)?.id ?? null;
   return { ...structuredClone(document), states: document.states.map((s) => ({ ...s, connectorStatus: find(s) })) };
 }
 
@@ -52,7 +52,7 @@ export const templateDirectory = ({ actors, defaultActor, executionDefaults = {}
 export function withStoryFlow(document: WorkflowDocument, storyStatuses: readonly ConnectorStatus[] = []): WorkflowDocument {
   const of = new Set(document.states.map((s) => s.itemType));
   if (!of.has("task") || of.has("story")) return document;
-  const states = bindStates(DEFAULT_WORKFLOW, [], storyStatuses).states.filter((s) => s.itemType === "story");
+  const states = bindStates(DEFAULT_WORKFLOW, { story: storyStatuses }).states.filter((s) => s.itemType === "story");
   const ids = new Set(states.map((s) => s.id));
   const transitions = DEFAULT_WORKFLOW.transitions.filter((t) => ids.has(t.from));
   const asked = new Set(transitions.flatMap((t) => [...t.guards, ...t.effects]).map((u) => u.params.artifact));

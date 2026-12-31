@@ -3,10 +3,10 @@ import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
-import { badDescription, bulkRefused, chosenDescriptionField, descriptionField, type CardContracts } from "./description.js";
+import { badDescription, bulkRefused, chosenDescriptionField, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
 
-export function registerIssueTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+export function registerIssueTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts) {
   const contract = contracts.issue ?? null;
   const storyContract = contracts.story === undefined ? descriptionContract("story") : contracts.story;
   server.tool(
@@ -68,7 +68,7 @@ export function registerIssueTools(server: McpServer, client: TaigaClient, contr
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
-      const invalid = badDescription("issue", params.description ?? "", contract);
+      const invalid = badDescription("issue", params.description ?? "", await contractIn(projectContracts, "issue", () => params.project!, contract));
       if (invalid) return invalid;
       const data = await withUuid(client, "issue", await client.post("/issues", params));
       return {
@@ -134,7 +134,7 @@ export function registerIssueTools(server: McpServer, client: TaigaClient, contr
     },
     async ({ id, ...body }) => {
       if (body.description !== undefined) {
-        const invalid = badDescription("issue", body.description, contract);
+        const invalid = badDescription("issue", body.description, await contractIn(projectContracts, "issue", async () => ((await client.get(`/issues/${id}`)) as { project: number }).project, contract));
         if (invalid) return invalid;
       }
       const data = await client.patch(`/issues/${id}`, body);
@@ -219,7 +219,7 @@ export function registerIssueTools(server: McpServer, client: TaigaClient, contr
       if (storyContract !== null) {
         // Taiga copies the Issue description into the new Story, so it is checked before anything exists.
         const issue = (await client.get(`/issues/${id}`)) as { description?: string | null };
-        const invalid = badDescription("story", issue.description ?? "", storyContract);
+        const invalid = badDescription("story", issue.description ?? "", await contractIn(projectContracts, "story", () => (issue as unknown as { project: number }).project, storyContract));
         if (invalid) return invalid;
       }
       // Verified live (project 48): Taiga answers 200 with the list of generated story REFS, not story objects.

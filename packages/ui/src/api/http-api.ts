@@ -28,9 +28,10 @@ export function createHttpApi(origin = ""): NomosApi {
   return {
     projects: {
       list: () => call(z.array(Project), "/projects"),
-      statuses: (id) => call(z.array(ConnectorStatus), `${of(id)}/statuses`),
-      storyStatuses: (id) => call(z.array(ConnectorStatus), `${of(id)}/story-statuses`),
+      statuses: (id, type = "task") => call(z.array(ConnectorStatus), `${of(id)}/${type === "task" ? "" : `${type}-`}statuses`),
       available: () => call(z.array(ConnectorProject), "/connector-projects"),
+      connectorProjects: () => call(z.array(ConnectorProject), "/connector-projects?all=true"),
+      update: (id, body) => call(Project, of(id), { method: "PATCH", body }),
       create: (body, key) => call(Project, "/projects", { method: "POST", body, key }),
     },
     template: {
@@ -44,7 +45,7 @@ export function createHttpApi(origin = ""): NomosApi {
       preview: (id, changes) => call(z.object({ version: z.string(), level: z.enum(["patch", "minor", "major"]) }), `/templates/${encodeURIComponent(id)}/preview`, { method: "POST", body: changes }),
       revise: (id, changes) => call(TemplateVersion, `/templates/${encodeURIComponent(id)}/versions`, { method: "POST", body: changes }),
       setStartsRound: (id, startsRound) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}/starts-round`, { method: "PUT", body: { startsRound } }),
-      setCards: (cards) => call(TemplateLibrary, "/card-templates", { method: "PUT", body: cards }),
+      setProjectCard: (projectId, card) => call(TemplateLibrary, `/projects/${projectId}/card-templates`, { method: "PUT", body: card }),
       remove: (id, version, replacement) => call(TemplateLibrary, `/templates/${encodeURIComponent(id)}${version ? `/versions/${encodeURIComponent(version)}` : ""}`, { method: "DELETE", body: { replacement } }),
     },
     notifications: {

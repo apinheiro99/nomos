@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { bump, bindStates, diffWorkflows, released, type Project, type WorkflowDocument, type WorkflowVersion } from "@nomos/shared";
+import { bump, bindStates, diffWorkflows, released, type Project, type WorkflowDocument, type WorkflowVersion, GovernedItem, type ItemStatuses } from "@nomos/shared";
 import { useState } from "react";
-import { keys, useApi, useDefaultWorkflow, useProjects, useReleasedByProject, useStatuses, useStoryStatuses, useVersions } from "../api/context.ts";
+import { keys, useApi, useDefaultWorkflow, useProjects, useItemStatuses, useReleasedByProject, useVersions } from "../api/context.ts";
 import { ActivationDialog } from "../components/activation.tsx";
 import { ConfirmDialog } from "../components/dialog.tsx";
 import { useToast } from "../components/toast.tsx";
-import { DeleteButton, Field, Panel, messageOf } from "../components/ui.tsx";
+import { Button, DeleteButton, Field, Panel, messageOf } from "../components/ui.tsx";
 import { PublishBar, VersionStrip } from "../components/versioning.tsx";
+import { newId } from "../new-id.ts";
 import { navigate } from "../router.ts";
 import { useSaving } from "../components/saving.tsx";
 
@@ -25,9 +26,11 @@ type Props = {
   saved: boolean;
   /** A version was published or put in force: open it. */
   onOpen: (number: number) => void;
+  /** Unsaved changes of the version in force. */
+  pending?: { update: () => void; published: () => void };
 };
 
-export function VersionBar({ project, current, document, saved, onOpen }: Props) {
+export function VersionBar({ project, current, document, saved, onOpen, pending }: Props) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();
@@ -37,8 +40,9 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   const base = releaseOf(current, versions);
   const others = (useProjects().data ?? []).filter((p) => p.id !== project.id);
   const theirs = useReleasedByProject(others);
-  const statuses = useStatuses(project.id).data;
-  const storyStatuses = useStoryStatuses(project.id).data;
+  const byType = useItemStatuses(project.id);
+  // All of them, or none: a clone never ties half of the States.
+  const statuses = GovernedItem.options.every((t) => byType[t].data) ? Object.fromEntries(GovernedItem.options.map((t) => [t, byType[t].data])) as ItemStatuses : null;
   const [choosing, setChoosing] = useState<WorkflowVersion | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<WorkflowVersion | null>(null);
@@ -51,8 +55,13 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
       const draft = !source && current.status === "draft" ? current : await api.workflows.createDraft(project.id, source ?? document, current.number);
       if (source) cloned = draft.number;
       const published = await api.workflows.publish(project.id, draft.number, release, draft.revision);
-      await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      // Changes to the version in force go into force with their new version.
+      if (pending) await api.activations.activate(project.id, { version: published.number, revision: published.revision }, newId());
+      else await Promise.all([keys.versions(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      pending?.published();
       onOpen(published.number);
+      // After the new version is open: the old view would take itself for a draft and save it.
+      if (pending) setTimeout(() => void queries.invalidateQueries(), 300);
     } catch (error) {
       if (cloned === null) return toast(messageOf(error));
       // The clone stays as a draft, open to be fixed.
@@ -86,13 +95,15 @@ export function VersionBar({ project, current, document, saved, onOpen }: Props)
   };
   return (
     <div className="versionbar">
-      <VersionStrip shown={3} versions={list.map((v) => v.release)} current={base ?? ""} onPick={(r) => navigate("workflow", project.id, list.find((v) => v.release === r)!.number)} />
-      <PublishBar latest={latest} suggested={suggested} disabled={busy || !saved} onPublish={(r) => void publish(r)} />
-      <select className="level" aria-label="Clone from another project" value="" disabled={busy || !saved || !statuses || !storyStatuses} onChange={(e) => {
+      {pending
+        ? <Button weight="primary" disabled={busy} onClick={pending.update}>Update {inForce?.release}</Button>
+        : <VersionStrip shown={3} versions={list.map((v) => v.release)} current={base ?? ""} onPick={(r) => navigate("workflow", project.id, list.find((v) => v.release === r)!.number)} />}
+      <PublishBar latest={latest} suggested={suggested} disabled={busy || (!saved && !pending)} onPublish={(r) => void publish(r)} />
+      <select className="level" aria-label="Clone from another project" value="" disabled={busy || !saved || !statuses} onChange={(e) => {
         const [i, n] = e.target.value.split(":").map(Number);
         const source = theirs[i].versions.find((v) => v.number === n)!;
         // The Connector statuses of another project are not ours: the States are tied again by name.
-        void publish(bump(latest, list[0] ? "minor" : "major"), bindStates(source.document, statuses, storyStatuses));
+        void publish(bump(latest, list[0] ? "minor" : "major"), bindStates(source.document, statuses!));
       }}>
         <option value="" disabled>Clone from…</option>
         {theirs.map(({ project: p, versions }, i) => <optgroup key={p.id} label={p.name}>{versions.map((v) => <option key={v.number} value={`${i}:${v.number}`}>{p.name} v{v.release}</option>)}</optgroup>)}

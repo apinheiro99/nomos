@@ -84,6 +84,8 @@ configs:
       number = int(os.environ["NOMOS_E2E_PROJECT"])
       project = Project.objects.create(id=number, name=f"E2E {number}", description="NOMOS E2E", owner=user, creation_template=ProjectTemplate.objects.get(slug="scrum"))
       assert project.memberships.filter(user=user).exists()
+      # One project nobody uses: the one an E2E links to when it changes a project's association.
+      Project.objects.create(id=900_000_000 + number, name=f"E2E {number} spare", description="NOMOS E2E", owner=user, creation_template=ProjectTemplate.objects.get(slug="scrum"))
       from taiga.projects.models import Membership
       for name, full_name in (("claude", "Claude"), ("gpt", "GPT")):
           agent = get_user_model().objects.create_user(name, f"{name}@example.com", "disposable", full_name=full_name)

@@ -31,8 +31,8 @@ async function governed(pool: pg.Pool) {
   // The Task keeps its description, and the history lists the comments that were written, newest first.
   const client = { ...taiga, getAll: async (path: string, params?: object) => path.startsWith("/history/task/") ? [...patches].reverse().map((p) => ({ comment: p.comment })) : getAll(path, params), patch: async (path: string, body: object) => { patches.push(body); return taiga.patch(path, body); } } as never;
   const real = taigaProjectSource(async () => client);
-  const state = { writes: 0, move: real.moveTask };
-  const source = { ...real, moveTask: async (...args: Parameters<typeof real.moveTask>) => { state.writes++; return state.move(...args); }, moveStory: async (...args: Parameters<typeof real.moveStory>) => { state.writes++; return real.moveStory(...args); } };
+  const state = { writes: 0, move: real.move };
+  const source = { ...real, move: async (...args: Parameters<typeof real.move>) => { state.writes++; return args[1] === "task" ? state.move(...args) : real.move(...args); } };
   const use = createUseCases(pool, source);
   const { id } = await use.projects.create({ name: "Shop", start: "template" }, "k", "test");
   await use.activations.activate(id, 1, 1, "a", "test");
@@ -205,20 +205,20 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
   const { id, use, source, real, state, stateOf, open, move } = await governed(pool);
   const hurried = createExecutions(pool, source, use, 50);
   // Written, but the answer never came.
-  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  state.move = async (...args) => { await real.move(...args); return new Promise(() => {}); };
   assert.equal((await move(1, "In Progress", "lost", hurried)).decision, "UNCERTAIN");
   assert.equal(stateOf(1), "In Progress");
-  state.move = real.moveTask;
+  state.move = real.move;
   assert.equal((await move(1, "In Progress", "lost")).decision, "ALLOW");
   assert.equal(state.writes, 1);
   assert.deepEqual(await open(), ["SUCCEEDED"]);
 
   // The write is late: the Connector may still take it. Time alone proves nothing, so the item waits and keeps its place in the limit.
   assert.equal((await move(1, "Validation")).decision, "ALLOW");
-  let late: Parameters<typeof real.moveTask> | undefined;
+  let late: Parameters<typeof real.move> | undefined;
   state.move = async (...args) => { late = args; return new Promise(() => {}); };
   assert.equal((await move(2, "In Progress", "never", hurried)).decision, "UNCERTAIN");
-  state.move = real.moveTask;
+  state.move = real.move;
   assert.match((await move(2, "Cancelled")).reason, /still unknown/);
   assert.match((await move(1, "In Progress")).reason, /#2 already is/);
   // The preview refuses with the same words the move would.
@@ -228,7 +228,7 @@ test("no answer is UNCERTAIN: nothing is repeated, and the Connector settles it 
   await pool.query("UPDATE transition_executions SET started_at = now() - interval '2 minutes' WHERE idempotency_key = 'never'");
   assert.match((await move(1, "In Progress")).reason, /#2 already is/);
   assert.deepEqual((await open()).filter((s) => s !== "SUCCEEDED"), ["UNCERTAIN"]);
-  await real.moveTask(...late!);
+  await real.move(...late!);
   assert.equal((await move(1, "Cancelled")).decision, "ALLOW");
   assert.equal((await move(2, "In Progress", "never")).decision, "ALLOW");
   assert.deepEqual((await open()).filter((s) => s !== "SUCCEEDED"), []);
@@ -247,7 +247,7 @@ test("a person settles an uncertain move once, and never by writing in the Conne
   state.move = async () => new Promise(() => {});
   await move(1, "In Progress", "a", hurried);
   await pool.query("UPDATE transition_executions SET status = 'PENDING'");
-  state.move = real.moveTask;
+  state.move = real.move;
   await move(3, "Cancelled");
   assert.deepEqual((await open()).slice(0, 1), ["UNCERTAIN"]);
   assert.equal((await use.audit.list(id, { result: "uncertain" })).items.length, 2);
@@ -263,7 +263,7 @@ test("a person settles an uncertain move once, and never by writing in the Conne
 
   // The write landed but its answer did not: failed is refused, succeeded is accepted.
   await move(1, "Validation");
-  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  state.move = async (...args) => { await real.move(...args); return new Promise(() => {}); };
   await move(2, "In Progress", "c", hurried);
   assert.equal(stateOf(2), "In Progress");
   await assert.rejects(settle("failed", "s3"), { code: "connector-shows-it" });
@@ -281,7 +281,7 @@ test("a person settles an uncertain move once, and never by writing in the Conne
 
 test("what failed before the PATCH is a refusal, what may have reached Taiga is not", async () => {
   const task = { id: "1", ref: 1, subject: "", status: "1", owner: null, version: 1, order: 1, sprint: null, story: null };
-  const move = (client: object) => taigaProjectSource(async () => client as never).moveTask("1", task, { status: "2", owner: "owner" }, undefined);
+  const move = (client: object) => taigaProjectSource(async () => client as never).move("1", "task", task, { status: "2", owner: "owner" }, undefined);
   const down = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   await assert.rejects(move({ getAll: async () => { throw new DOMException("timeout", "TimeoutError"); } }), { code: "connector-unreachable" });
   await assert.rejects(move({ getAll: async () => [{ id: 7, username: "owner" }], patch: async () => { throw down; } }), { code: "connector-unreachable" });
@@ -412,9 +412,9 @@ test("the second round is numbered 2, and each artifact answers the ones of the 
 
 test("a write settled later keeps its artifact and counts for the next round", needsDatabase, () => withDatabase(async (pool) => {
   const { use, source, real, state, stateOf, open, move, patches } = await governed(pool);
-  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  state.move = async (...args) => { await real.move(...args); return new Promise(() => {}); };
   assert.equal((await move(1, "In Progress", "lost", createExecutions(pool, source, use, 50))).decision, "UNCERTAIN");
-  state.move = real.moveTask;
+  state.move = real.move;
   const { artifact } = (await pool.query("SELECT artifact FROM transition_executions")).rows[0];
   assert.equal(artifact.modelId, "implementation-blueprint");
   assert.equal((await move(1, "Validation")).artifact?.round, 1);
@@ -797,7 +797,7 @@ test("a Story that could not be promoted when its last Task closed is promoted o
   assert.equal((await move(2, "In Progress")).decision, "ALLOW");
   assert.equal((await move(2, "Validation")).decision, "ALLOW");
   // The write of the Story is refused: the Task stays Done, and the answer is not a failure.
-  const broken = createExecutions(pool, { ...source, moveStory: async () => { throw Object.assign(new Error("refused"), { status: 400 }); } }, use);
+  const broken = createExecutions(pool, { ...source, move: async (...args: Parameters<typeof source.move>) => { if (args[1] === "story") throw Object.assign(new Error("refused"), { status: 400 }); return source.move(...args); } }, use);
   const last = await send(2, "Done", "last", fill("validation-approval"), broken);
   assert.deepEqual([last.decision, last.promotion, storyIs()], ["ALLOW", { item: 5, from: "In Progress", to: "Validation", decision: "DENY" }, "In Progress"]);
   assert.deepEqual((await pool.query("SELECT status, item_type FROM transition_executions WHERE idempotency_key LIKE 'last%' ORDER BY id")).rows.map((r) => `${r.item_type}:${r.status}`), ["task:SUCCEEDED", "story:FAILED"]);
@@ -824,7 +824,7 @@ test("a Task reopened before the retry keeps its Story where it is", needsDataba
   await moveStory("In Progress", "s1");
   await finish(1);
   await move(2, "In Progress"); await move(2, "Validation");
-  const broken = createExecutions(pool, { ...source, moveStory: async () => { throw Object.assign(new Error("refused"), { status: 400 }); } }, use);
+  const broken = createExecutions(pool, { ...source, move: async (...args: Parameters<typeof source.move>) => { if (args[1] === "story") throw Object.assign(new Error("refused"), { status: 400 }); return source.move(...args); } }, use);
   assert.equal((await send(2, "Done", "last", fill("validation-approval"), broken)).promotion?.decision, "DENY");
   tables.tasks[2].assigned_to_extra_info = { username: "owner" };
   tables.tasks[1].status = tables["task-statuses"].find((x) => x.name === "In Progress")!.id;
@@ -841,7 +841,7 @@ test("a Task settled by a person as moved to a final State promotes its Story", 
   await move(2, "In Progress"); await move(2, "Validation");
   const hurried = createExecutions(pool, source, use, 50);
   // Written, but the answer never came: the Task is Done in the Connector and UNCERTAIN in the journal.
-  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  state.move = async (...args) => { await real.move(...args); return new Promise(() => {}); };
   assert.equal((await send(2, "Done", "lost", fill("validation-approval"), hurried)).decision, "UNCERTAIN");
   assert.equal(storyIs(), "In Progress");
   const event = (await use.audit.list(id, { result: "uncertain" })).items[0];
@@ -1274,7 +1274,7 @@ test("a write that started and got no answer in time is UNCERTAIN, is never repe
   const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
   let release!: () => void, sent = 0;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const slow = createExecutions(pool, { ...source, moveTask: async (...args) => { sent++; await gate; return source.moveTask(...args); } }, use, 1);
+  const slow = createExecutions(pool, { ...source, move: async (...args) => { sent++; await gate; return source.move(...args); } }, use, 1);
   const lost = await slow.execute(id, request, "u1");
   assert.equal(lost.decision, "UNCERTAIN");
   assert.deepEqual([sent, state.writes, await open()], [1, 0, ["UNCERTAIN"]]);
@@ -1334,10 +1334,10 @@ test("a write whose answer was lost is UNCERTAIN with no pointer; the Connector 
   const { id, use, source, real, state, stateOf, open } = await governed(pool);
   const hurried = createExecutions(pool, source, use, 50);
   const request = { item: 1, to: "In Progress", actor: "GPT", artifact: BLUEPRINT };
-  state.move = async (...args) => { await real.moveTask(...args); return new Promise(() => {}); };
+  state.move = async (...args) => { await real.move(...args); return new Promise(() => {}); };
   assert.equal((await hurried.execute(id, request, "u1")).decision, "UNCERTAIN");
   assert.deepEqual([stateOf(1), await open(), await pointers(pool)], ["In Progress", ["UNCERTAIN"], []]);
-  state.move = real.moveTask;
+  state.move = real.move;
   for (let i = 0; i < 3; i++) assert.equal((await use.executions.execute(id, request, "u1")).decision, "ALLOW");
   assert.deepEqual(await open(), ["SUCCEEDED"]);
   assert.equal((await pointers(pool)).length, 1);
@@ -1359,7 +1359,7 @@ test("a person settling an uncertain move as succeeded leaves one pointer; as fa
   const lose = async (item: number, to: string, key: string, artifact?: ArtifactInput) => {
     state.move = async () => { throw new Error("connection lost"); };
     assert.equal((await use.executions.execute(id, { item, to, actor: "GPT", artifact }, key)).decision, "UNCERTAIN");
-    state.move = real.moveTask;
+    state.move = real.move;
     return (await use.audit.list(id, { result: "uncertain" })).items.find((e) => e.summary.includes(`#${item}:`) && !e.resolution)!;
   };
   const resolve = (event: { id: string }, outcome: "succeeded" | "failed", key: string) => use.executions.resolve(id, event.id, { outcome, note: "Looked in Taiga" }, key);
@@ -1630,7 +1630,7 @@ test("a move in progress finishes under one document: the version in force canno
   const before = await use.workflows.get(id, 1);
   const save = () => use.workflows.saveInForce(id, 1, { ...before.document, settings: { ...before.document.settings, maxActiveTasks: 2 } }, before.revision, "Ana");
   const writing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  state.move = async (...args) => { writing.resolve(); await release.promise; return real.moveTask(...args); };
+  state.move = async (...args) => { writing.resolve(); await release.promise; return real.move(...args); };
   const moving = move(1, "in progress");
   await writing.promise;
   await assert.rejects(save(), { code: "busy" });
@@ -1695,3 +1695,34 @@ test("an edit of the version in force through the HTTP route is signed by the pe
     http.closeAllConnections();
   }
 }));
+
+for (const [type, path, label] of [["epic", "epics", "Epic"], ["issue", "issues", "Issue"]] as const) {
+  test(`an ${label} is governed like a Task: it moves by the workflow and no direct call changes its status`, needsDatabase, () => withDatabase(async (pool) => {
+    const { id, use, tables, client } = await governed(pool);
+    const project = tables.projects[0].id;
+    const [from, to] = tables[`${type}-statuses`].filter((s) => s.project === project);
+    const state = (status: typeof from, initial: boolean) => ({ id: `${type}-${status.id}`, itemType: type, name: status.name!, color: "#000000", initial, terminal: !initial, active: false, connectorStatus: String(status.id), x: 0, y: 0 });
+    const [first, last] = [state(from, true), state(to, false)];
+    const { document } = await use.workflows.get(id, 1);
+    const draft = await use.workflows.createDraft(id, { ...document, states: [...document.states, first, last], transitions: [...document.transitions, { id: `${type}-go`, from: first.id, to: last.id, guards: [], effects: [] }] }, 1, "test");
+    await use.activations.activate(id, draft.number, draft.revision, "b", "test");
+    tables[path] = [{ id: 901, ref: 9, project, subject: label, version: 1, status: from.id, assigned_to_extra_info: { username: "owner" } }];
+
+    const view = await use.executions.transitions(id, { item: 9, type, actor: "Claude" });
+    assert.deepEqual([view.state, view.transitions.map((t) => [t.to, t.decision])], [from.name, [[to.name, "ALLOW"]]]);
+    const moved = await use.executions.execute(id, { item: 9, type, to: to.name!, actor: "Claude" }, "e1");
+    assert.deepEqual([moved.decision, moved.itemType, Number(tables[path][0].status)], ["ALLOW", type, to.id]);
+    // Who holds it is told and the move is journalled, as for a Task.
+    assert.deepEqual((await pool.query("SELECT item_kind, item_ref FROM notifications")).rows, [{ item_kind: type, item_ref: 9 }]);
+    assert.equal((await use.audit.list(id, { type: "transition" })).items.length, 1);
+    const refusal = await use.admit(createTaigaConnector(client), `taiga_${path}_update`, { id: 901, version: 2, status: from.id });
+    assert.equal(refusal && "code" in refusal && refusal.code, "governed-property");
+
+    // Changed by hand in the Connector: reconciled and journalled as a Task is, and the status is never written.
+    const outside = () => use.executions.statusMoved(String(project), { entity: type, ref: 9, from: to.name!, to: from.name!, at: new Date().toISOString() });
+    tables[path][0].status = from.id;
+    await outside();
+    const [event] = (await use.audit.list(id, { type: "transition" })).items.filter((e) => e.actor === "NOMOS");
+    assert.deepEqual([event.summary, event.result, Number(tables[path][0].status)], [`${label} #9: ${to.name} → ${from.name} outside NOMOS`, "deny", from.id]);
+  }));
+}
