@@ -676,11 +676,18 @@ test("#260: a template deleted while it is being made the default is refused, no
     await other.query("BEGIN");
     await other.query("SELECT pg_advisory_xact_lock(hashtext('template-library'))");
     const refused = assert.rejects(use.templates.setCards({ ...cards, task: id }), { code: "template-not-found" });
-    while ((await pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rowCount === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+    const deadline = Date.now() + 10_000;
+    let waiting = false;
+    while (!waiting && Date.now() < deadline) {
+      waiting = (await pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rowCount !== 0;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(waiting, "setCards never waited for the template-library lock");
     await other.query("DELETE FROM template_versions WHERE id = $1", [id]);
     await other.query("COMMIT");
     await refused;
   } finally {
+    await other.query("ROLLBACK"); // a failure before COMMIT must not leave the lock held
     other.release();
   }
   assert.equal((await pool.query("SELECT 1 FROM card_templates WHERE template_id = $1", [id])).rowCount, 0);
