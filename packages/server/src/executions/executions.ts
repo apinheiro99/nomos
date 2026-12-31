@@ -29,6 +29,7 @@ export type ExecutionAnswer = Omit<Simulation, "decision" | "steps"> & { decisio
   promotion?: { item: number; from: string; to: string; decision: "ALLOW" | "DENY" | "UNCERTAIN" };
   steps: { name: string; outcome: "pass" | "fail" | "done" | "uncertain"; detail: string }[] };
 type Open = { id: string; item_type: GovernedItem; item_ref: number; item_version: number; from_state: string; to_state: string; to_status: string; answer: ExecutionAnswer; status: "PENDING" | "UNCERTAIN" };
+const ASSIGN_ATTEMPTS = 3;
 const OPEN = "SELECT id, item_type, item_ref, item_version, from_state, to_state, to_status, answer, status FROM transition_executions WHERE project_id = $1 AND status IN ('PENDING', 'UNCERTAIN') ORDER BY id";
 
 /** Longer than the limit of one request in the Connector client: a login that hangs ends there as a refusal, and only a lost write is UNCERTAIN. */
@@ -351,11 +352,18 @@ export function createExecutions(pool: pg.Pool, source: ProjectSource, { project
       const assignee = assigneeOf(transition, directory, type, executionType);
       if (!assignee?.account) return journal("fail", `NOMOS cannot tell who ${to.name} is for. Assign the item in ${source.name}.`);
       if (item.owner === assignee.account) return;
-      const change = { status: item.status, owner: assignee.account };
-      try {
-        await source.move(project.connectorProject, type, item, change);
-      } catch (error) {
-        return journal("fail", `${source.name} did not confirm the assignment to ${assignee.name}: ${(error as Error).message}`);
+      // Taiga refuses a write when the item changed since it was read, and the delivery does not come back: read and write again.
+      for (let attempt = 1, fresh = item; ; attempt++) {
+        try {
+          await source.move(project.connectorProject, type, fresh, { status: fresh.status, owner: assignee.account });
+          break;
+        } catch (error) {
+          if (attempt === ASSIGN_ATTEMPTS) return journal("fail", `${source.name} did not confirm the assignment to ${assignee.name}: ${(error as Error).message}`);
+          const again = (await current()).find((t) => t.ref === event.ref);
+          if (!again || again.status !== to.connectorStatus) return;
+          if (again.owner === assignee.account) break;
+          fresh = again;
+        }
       }
       await journal("done", `Assigned to ${assignee.name}.`);
     });

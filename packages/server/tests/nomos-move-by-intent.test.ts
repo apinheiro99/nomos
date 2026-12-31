@@ -225,3 +225,17 @@ test("lists come back in screen order and without internal positions", async () 
   assert.deepEqual(await read(milestones.taiga_milestones_get, { id: 50 }), [12, 11]);
   assert.deepEqual(await read(milestones.taiga_milestones_list, {}), [12, 11]);
 });
+
+test("story_in_kanban: Stories of one Sprint move in the Sprint too, or the Kanban would undo it", async () => {
+  world.tasks = [];
+  world.milestones = [{ id: 50, estimated_start: "2027-01-01" }];
+  assert.equal(text(await run({ kind: "story_in_kanban", id: 13, container_id: 7, before_id: 11 })).verified, true);
+  assert.deepEqual([...world.stories].sort((a, b) => a.sprint_order - b.sprint_order).map((s) => s.id), [13, 11, 12]);
+});
+
+test("story_in_kanban: a later Sprint is not put above an earlier one", async () => {
+  world.milestones = [{ id: 50, estimated_start: "2027-01-01" }, { id: 51, estimated_start: "2027-02-01" }];
+  world.stories = [story(11), story(12, { milestone: 51 })];
+  assert.equal(text(await run({ kind: "story_in_kanban", id: 12, container_id: 7, direction: "up" })).code, "kanban_follows_sprint_dates");
+  assert.equal(writes().length, 0);
+});
