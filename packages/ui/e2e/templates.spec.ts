@@ -596,9 +596,8 @@ test("#254: Use in projects puts the selected version in force wherever the temp
   await page.getByRole("button", { name: /^1\.1\.0 latest$/ }).click();
   // Opening a version mounts the editor again: a selection made before that is lost with the old canvas.
   await expect(version(page, "1.1.0")).toHaveAttribute("aria-current", "true");
-  await page.locator(".react-flow").getByLabel("Transition To Do to In Progress", { exact: true }).focus();
-  await page.keyboard.press("Enter");
   const inspector = page.getByRole("region", { name: "Inspector" });
+  await inspector.getByRole("button", { name: "To Do → In Progress" }).click();
   await expect(inspector.getByRole("button", { name: "Delete Transition" })).toBeVisible();
   const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
   await require.locator("summary").click();
