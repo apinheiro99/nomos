@@ -618,21 +618,23 @@ A implementação atual expõe as capabilities Taiga aprovadas por meio do Conne
 
 A única ordem que o agente vê e usa é a que a tela mostra. As posições internas do Taiga não saem nas respostas; as listas já chegam ordenadas. `screen.ts` é o único lugar que conhece a ordem de cada tela:
 
-| Tela | Container do `taiga_move` | Ordem (empate: o mais novo primeiro, como o Taiga) |
-| --- | --- | --- |
-| Célula do Taskboard (mesma Story e status) | Sprint | `taskboard_order`, depois `us_order` |
-| Lista de Tasks da Story | (segue o movimento do Taskboard) | `us_order` |
-| Tasks de uma Story que o agente lê (lista por Story e `tasks` da leitura da Story) | — | numa Sprint, a do Taskboard; fora dela, a da lista da Story |
-| Stories de uma Sprint | Sprint | `sprint_order`, `backlog_order`, `ref` |
-| Backlog | Projeto | `backlog_order` |
-| Coluna do Kanban (status e swimlane) | status | `kanban_order` |
-| Stories de um Epic | Epic | `epic_order` |
+| Tela | Ordem (empate: o mais novo primeiro, como o Taiga) |
+| --- | --- |
+| Célula do Taskboard (mesma Story e status) | `taskboard_order`, depois `us_order` |
+| Lista de Tasks da Story | `us_order` |
+| Tasks de uma Story que o agente lê (lista por Story e `tasks` da leitura da Story) | numa Sprint, a do Taskboard; fora dela, a da lista da Story |
+| Stories de uma Sprint | `sprint_order`, `backlog_order`, `ref` |
+| Backlog | `backlog_order` |
+| Coluna do Kanban (status e swimlane) | `kanban_order` |
+| Stories de um Epic | `epic_order` |
 
 Arrastar no Taskboard do Taiga não atualiza a posição da lista da Story: numa Sprint, quem vale é o Taskboard. A lista é uma só, e a ordem vale entre Tasks do mesmo status, como nas colunas.
 
 Os `neighbors` da leitura de uma Task (`taiga_tasks_get`, `taiga_tasks_get_by_ref`) são a anterior e a próxima na célula do Taskboard; fora de uma Sprint, na lista da Story; `null` nas pontas. Eles substituem os `neighbors` do Taiga, que não seguem nenhuma tela.
 
-Um movimento grava posições únicas no container, relê a tela e responde `verified`. Se a gravação de uma Story mudasse a Sprint de uma Task, nada é gravado. A lista de Sprints segue as datas e não é reordenável. A Sprint segue o Kanban, que é onde as Stories são reordenadas: em cada Sprint aberta, as Stories de uma mesma coluna (status e swimlane) ficam na ordem da coluna, nos lugares que já ocupam na lista da Sprint. O Taiga não avisa quando um card é só arrastado, então o NOMOS confere cada projeto a cada minuto, sem guardar nada (`order-sync.ts`). Reordenar à mão na lista da Sprint (tela do Backlog) é desfeito; `taiga_move` na Sprint grava também no Kanban, e não há ferramenta nem campo que grave só a ordem da Sprint.
+`taiga_move` recebe só o tipo (`task` ou `story`), o item e o destino (`position`, `direction`, `before_id` ou `after_id`); as listas quem acha é o código. Uma Task anda na célula do Taskboard e na lista da Story (fora de uma Sprint, só nesta). Uma Story anda na lista da Sprint (fora dela, no Backlog) e na coluna do Kanban na mesma chamada; `position` conta na primeira, e um vizinho que só está na coluna é procurado nela. A ordem de Stories dentro de um Epic é de `taiga_epics_related_userstories_update_order`.
+
+Um movimento grava posições únicas em cada lista, relê a tela e responde `verified`. Se a gravação de uma Story mudasse a Sprint de uma Task, nada é gravado. A lista de Sprints segue as datas e não é reordenável. A Sprint segue o Kanban, que é onde as Stories são reordenadas: em cada Sprint aberta, as Stories de uma mesma coluna (status e swimlane) ficam na ordem da coluna, nos lugares que já ocupam na lista da Sprint. O Taiga não avisa quando um card é só arrastado, então o NOMOS confere cada projeto a cada minuto, sem guardar nada (`order-sync.ts`). Reordenar à mão na lista da Sprint (tela do Backlog) é desfeito; `taiga_move` grava nos dois, e não há ferramenta nem campo que grave só a ordem da Sprint.
 
 ### 4.4 MCP/API Surface
 

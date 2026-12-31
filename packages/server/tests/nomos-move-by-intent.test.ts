@@ -77,17 +77,17 @@ const call = async (tool, args) => tool.handler(z.object(tool.schema).parse(args
 const run = async (args) => call((await tools()).taiga_move, args);
 const writes = () => requests.filter((r) => r.method !== "GET");
 const text = (r) => JSON.parse(r.content[0].text);
-const down = { kind: "task", id: 1, container_id: 50, direction: "down" };
+const down = { kind: "task", id: 1, direction: "down" };
 
-test("taiga_move takes an intent and a screen, never a raw position", async () => {
+test("taiga_move asks only for task or story, the item and where to", async () => {
   const { schema } = (await tools()).taiga_move;
-  assert.ok(!("order" in schema));
-  for (const kind of ["task", "story_in_sprint", "story_in_backlog", "story_in_kanban", "story_in_epic", "sprint"]) assert.equal(schema.kind.safeParse(kind).success, true, kind);
+  assert.deepEqual(Object.keys(schema).sort(), ["after_id", "before_id", "direction", "id", "kind", "position"]);
+  assert.deepEqual(schema.kind.options, ["task", "story"]);
 });
 
 test("task: the cell is Story and status, so up never swaps with a Task of another Story", async () => {
   world.tasks = [task(1, 100, 332, 1, 1), task(9, 200, 332, 2, 1), task(2, 100, 332, 3, 2)];
-  const r = text(await run({ kind: "task", id: 2, container_id: 50, direction: "up" }));
+  const r = text(await run({ kind: "task", id: 2, direction: "up" }));
   assert.deepEqual(r.order, [2, 1]);
   assert.equal(r.verified, true);
 });
@@ -95,11 +95,11 @@ test("task: the cell is Story and status, so up never swaps with a Task of anoth
 test("task: a tie on the Taskboard is read with us_order, as the screen does", async () => {
   // Screen: 2 then 1. Both have taskboard_order 1.
   world.tasks = [task(1, 100, 332, 1, 2), task(2, 100, 332, 1, 1)];
-  const noop = text(await run({ kind: "task", id: 2, container_id: 50, direction: "up" }));
+  const noop = text(await run({ kind: "task", id: 2, direction: "up" }));
   assert.equal(noop.noop, "already_first");
   assert.deepEqual(noop.order, [2, 1]);
   assert.equal(writes().length, 0);
-  assert.deepEqual(text(await run({ kind: "task", id: 1, container_id: 50, direction: "up" })).order, [1, 2]);
+  assert.deepEqual(text(await run({ kind: "task", id: 1, direction: "up" })).order, [1, 2]);
 });
 
 test("task: after a move the Taskboard and the Story page show the same order, with no two Tasks on one position", async () => {
@@ -124,19 +124,27 @@ test("task: a storyless Task moves on the Taskboard and writes no Story page ord
 
 test("task: a column longer than one Taiga page is read whole", async () => {
   world.tasks = Array.from({ length: 35 }, (_, i) => task(i + 1, 100, 332, i + 1, i + 1));
-  await run({ kind: "task", id: 35, container_id: 50, direction: "up" });
+  await run({ kind: "task", id: 35, direction: "up" });
   assert.equal(writes()[0].body.bulk_tasks.length, 35);
 });
 
-test("task: a container that is not the Task's Sprint writes nothing", async () => {
-  const r = await run({ ...down, container_id: 999 });
-  assert.equal(text(r).code, "container_is_not_the_task_sprint");
-  assert.equal(writes().length, 0);
+test("task: a Task outside a Sprint moves in the list of its Story", async () => {
+  world.tasks = [task(1, 100, 332, 1, 1, null), task(2, 100, 332, 2, 2, null)];
+  const r = text(await run(down));
+  assert.deepEqual([r.order, r.verified], [[2, 1], true]);
+  assert.deepEqual(writes().map((w) => w.path), ["/tasks/bulk_update_us_order"]);
+});
+
+test("position is the place in the list the screen shows, starting at 1", async () => {
+  assert.deepEqual(text(await run({ kind: "task", id: 3, position: 1 })).order, [3, 1, 2]);
+  assert.deepEqual(text(await run({ kind: "task", id: 3, position: 3 })).order, [1, 2, 3]);
+  assert.equal(text(await run({ kind: "task", id: 3, position: 3 })).noop, "already_in_place");
+  assert.equal(text(await run({ kind: "task", id: 3, position: 4 })).code, "position_out_of_range");
 });
 
 test("a write the re-read does not show fails closed", async () => {
   ignoreWrites = true;
-  for (const args of [down, { kind: "story_in_sprint", id: 13, container_id: 50, direction: "up" }]) {
+  for (const args of [down, { kind: "story", id: 13, direction: "up" }]) {
     const r = await run(args);
     assert.equal(text(r).verified, false, args.kind);
     assert.equal(r.isError, true, args.kind);
@@ -155,53 +163,68 @@ test("task: when the Story page write fails after the Taskboard write, the answe
 
 test("a refused write is reported as failed, with the order still on screen", async () => {
   failOn = "/userstories/bulk_update_milestone";
-  const r = await run({ kind: "story_in_sprint", id: 13, container_id: 50, direction: "up" });
+  const r = await run({ kind: "story", id: 13, direction: "up" });
   assert.equal(r.isError, true);
   assert.equal(text(r).code, "write_failed");
   assert.equal(text(r).moved, false);
 });
 
-const storyMoves = [
-  ["story_in_sprint", 50, "sprint_order", {}],
-  ["story_in_backlog", 49, "backlog_order", { milestone: null }],
-  ["story_in_kanban", 7, "kanban_order", {}],
-  ["story_in_epic", 5, "epic_order", {}],
-];
-for (const [kind, container_id, key, extra] of storyMoves) {
-  test(`${kind}: the moved Story lands where asked and every Story gets its own position`, async () => {
-    world.tasks = [];
-    world.stories = [story(11, { ...extra, [key]: 1 }), story(12, { ...extra, [key]: 1 }), story(13, { ...extra, [key]: 30 })];
-    // Ties are shown newest first, except in a Sprint (backlog_order, then ref).
-    const shown = kind === "story_in_sprint" ? [11, 12, 13] : [12, 11, 13];
-    const r = text(await run({ kind, id: 13, container_id, before_id: shown[1] }));
-    assert.deepEqual(r.order, [shown[0], 13, shown[1]]);
-    assert.equal(r.verified, true);
-    assert.deepEqual([...world.stories.map((s) => s[key])].sort(), [1, 2, 3]);
-  });
-}
+const inOrder = (key) => [...world.stories].sort((a, b) => a[key] - b[key]).map((s) => s.id);
 
-test("story_in_kanban: the column is status and swimlane", async () => {
-  world.stories = [story(11), story(12, { swimlane: 3 }), story(13)];
-  assert.deepEqual(text(await run({ kind: "story_in_kanban", id: 13, container_id: 7, direction: "up" })).order, [13, 11]);
-  assert.equal(text(await run({ kind: "story_in_kanban", id: 13, container_id: 8, direction: "up" })).code, "container_is_not_the_story_status");
+test("story in a Sprint: one move writes the Sprint list and the Kanban column", async () => {
+  world.tasks = [];
+  const r = text(await run({ kind: "story", id: 13, position: 1 }));
+  assert.deepEqual([r.order, r.verified], [[13, 11, 12], true]);
+  assert.deepEqual(inOrder("sprint_order"), [13, 11, 12]);
+  assert.deepEqual(inOrder("kanban_order"), [13, 11, 12]);
+});
+
+test("story in a Sprint: the Sprint list crosses statuses, and each Kanban column keeps only its own", async () => {
+  world.tasks = [];
+  world.stories = [story(11), story(12), story(13, { status: 8 }), story(14)];
+  const r = text(await run({ kind: "story", id: 13, position: 1 }));
+  assert.deepEqual([r.order, r.verified], [[13, 11, 12, 14], true]);
+  assert.ok(!writes().some((w) => w.path === "/userstories/bulk_update_kanban_order"), "alone in its column");
+});
+
+test("story outside a Sprint: one move writes the Backlog and the Kanban column", async () => {
+  world.tasks = [];
+  world.stories = [11, 12, 13].map((id) => story(id, { milestone: null }));
+  const r = text(await run({ kind: "story", id: 13, before_id: 12 }));
+  assert.deepEqual([r.order, r.verified], [[11, 13, 12], true]);
+  assert.deepEqual(inOrder("backlog_order"), [11, 13, 12]);
+  assert.deepEqual(inOrder("kanban_order"), [11, 13, 12]);
+});
+
+test("story: a neighbour that only shares the Kanban column is reached there, and the Sprint follows", async () => {
+  world.tasks = [];
+  world.milestones = [{ id: 50 }];
+  world.stories = [story(11, { milestone: null }), story(12), story(13)];
+  const r = text(await run({ kind: "story", id: 13, before_id: 11 }));
+  assert.deepEqual([r.order, r.verified], [[13, 11, 12], true]);
+  assert.deepEqual(inOrder("kanban_order"), [13, 11, 12]);
+  assert.ok(world.stories[2].sprint_order < world.stories[1].sprint_order, "Sprint");
+});
+
+test("story: another swimlane or another Sprint and column is not reachable, with zero writes", async () => {
+  world.stories = [story(11), story(12, { milestone: 51, status: 8 })];
+  assert.equal(text(await run({ kind: "story", id: 11, before_id: 12 })).code, "anchor_not_in_container");
+  assert.equal(writes().length, 0);
 });
 
 test("a Story write that would change the Sprint of a Task is refused without writing", async () => {
   world.tasks = [task(1, 11, 332, 1, 1, 51)];
-  const sprint = await run({ kind: "story_in_sprint", id: 13, container_id: 50, direction: "up" });
-  assert.equal(text(sprint).code, "would_change_a_task_sprint");
+  assert.equal(text(await run({ kind: "story", id: 13, direction: "up" })).code, "would_change_a_task_sprint");
   world.stories = [story(11, { milestone: null }), story(12, { milestone: null })];
-  const backlog = await run({ kind: "story_in_backlog", id: 12, container_id: 49, direction: "up" });
-  assert.equal(text(backlog).code, "would_change_a_task_sprint");
+  assert.equal(text(await run({ kind: "story", id: 12, direction: "up" })).code, "would_change_a_task_sprint");
   assert.equal(writes().length, 0);
 });
 
-test("boundaries are no-ops and the Sprint list is unsupported, all with zero writes", async () => {
-  assert.equal(text(await run({ kind: "task", id: 1, container_id: 50, direction: "up" })).noop, "already_first");
-  assert.equal(text(await run({ kind: "story_in_epic", id: 13, container_id: 5, direction: "down" })).noop, "already_last");
-  assert.equal(text(await run({ kind: "sprint", id: 50, container_id: 49, direction: "up" })).code, "sprint_order_unsupported");
-  assert.equal((await run({ kind: "task", id: 2, container_id: 50 })).isError, true);
-  assert.equal((await run({ kind: "task", id: 2, container_id: 50, direction: "up", before_id: 1 })).isError, true);
+test("boundaries are no-ops and a wrong intent is refused, all with zero writes", async () => {
+  assert.equal(text(await run({ kind: "task", id: 1, direction: "up" })).noop, "already_first");
+  assert.equal(text(await run({ kind: "story", id: 13, direction: "down" })).noop, "already_last");
+  assert.equal((await run({ kind: "task", id: 2 })).isError, true);
+  assert.equal((await run({ kind: "task", id: 2, direction: "up", position: 1 })).isError, true);
   assert.equal(writes().length, 0);
 });
 
@@ -224,20 +247,4 @@ test("lists come back in screen order and without internal positions", async () 
   assert.deepEqual(await read(stories.taiga_userstories_list, { project: 49, status: 7 }), [12, 11]);
   assert.deepEqual(await read(milestones.taiga_milestones_get, { id: 50 }), [12, 11]);
   assert.deepEqual(await read(milestones.taiga_milestones_list, {}), [12, 11]);
-});
-
-const inOrder = (key) => [...world.stories].sort((a, b) => a[key] - b[key]).map((s) => s.id);
-
-test("story_in_kanban: the Sprint of the Story follows", async () => {
-  world.tasks = [];
-  world.milestones = [{ id: 50 }];
-  assert.equal(text(await run({ kind: "story_in_kanban", id: 13, container_id: 7, before_id: 11 })).verified, true);
-  assert.deepEqual(inOrder("sprint_order"), [13, 11, 12]);
-});
-
-test("story_in_sprint: the Kanban column is written too, or the Sprint would be undone", async () => {
-  world.tasks = [];
-  assert.equal(text(await run({ kind: "story_in_sprint", id: 13, container_id: 50, before_id: 11 })).verified, true);
-  assert.deepEqual(inOrder("kanban_order"), [13, 11, 12]);
-  assert.deepEqual(inOrder("sprint_order"), [13, 11, 12]);
 });
