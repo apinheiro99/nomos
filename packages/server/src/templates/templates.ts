@@ -226,9 +226,9 @@ export function createTemplates(pool: pg.Pool) {
     },
     async setProjectCard(projectId: string, input: unknown): Promise<TemplateLibrary> {
       const { type, template } = parseInput(ProjectCard, input, "template");
-      const { versions } = await library();
-      if (template && !versions.some((v) => v.id === template.id && v.version === template.version && v.type === "description")) throw unknown();
       await locked(async (client) => {
+        // Read under the lock: a version deleted meanwhile is not stored.
+        if (template && (await client.query("SELECT 1 FROM template_versions WHERE id = $1 AND version = $2 AND type = 'description'", [template.id, template.version])).rowCount === 0) throw unknown();
         if ((await client.query("SELECT 1 FROM projects WHERE id::text = $1", [projectId])).rowCount === 0) throw new Problem(404, "project-not-found", "Project not found", "There is no project with this id.");
         await client.query("INSERT INTO project_card_templates VALUES ($1, $2, $3, $4) ON CONFLICT (project_id, item_type) DO UPDATE SET template_id = $3, version = $4", [projectId, type, template?.id ?? null, template?.version ?? null]);
       });

@@ -645,3 +645,23 @@ test("#255: a project writes its cards with the version it chose; the others kee
   await assert.rejects(use.templates.setProjectCard(mine.id, { type: "task", template: { id: "task-description", version: "9.0.0" } }), { code: "template-not-found" });
   await assert.rejects(use.templates.setProjectCard("nothing", { type: "task", template: null }), { code: "project-not-found" });
 }));
+
+test("#255: a version deleted while a project is choosing it is refused, not stored", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  await use.templates.library();
+  const mine = await use.projects.create({ name: "Mine", start: "template" }, "k1", "test");
+  // Another writer holds the library's lock and deletes the version the project is about to choose.
+  const other = await pool.connect();
+  try {
+    await other.query("BEGIN");
+    await other.query("SELECT pg_advisory_xact_lock(hashtext('template-library'))");
+    const refused = assert.rejects(use.templates.setProjectCard(mine.id, { type: "task", template: { id: "task-description", version: "1.0.0" } }), { code: "template-not-found" });
+    while ((await pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rowCount === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+    await other.query("DELETE FROM template_versions WHERE id = 'task-description' AND version = '1.0.0'");
+    await other.query("COMMIT");
+    await refused;
+  } finally {
+    other.release();
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM project_card_templates")).rows[0].n, 0);
+}));
