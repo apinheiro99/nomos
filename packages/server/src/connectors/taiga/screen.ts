@@ -37,3 +37,19 @@ export async function readScreen(client: TaigaClient, screen: Screen, filters: R
   if ("kanban" in screen) return (await read("/userstories", "kanban_order", screen.kanban)).sort(by("kanban_order"));
   return (await read("/userstories", "epic_order", { epic: screen.epic })).sort(by("epic_order"));
 }
+
+/**
+ * The Tasks above and below one on its screen, in place of Taiga's own `neighbors`, which follows no screen: its Taskboard cell in a Sprint,
+ * its Story page outside one.
+ */
+export async function withScreenNeighbors(client: TaigaClient, data: unknown) {
+  const task = data as Row;
+  const rows = task.milestone
+    ? (await readScreen(client, { taskboard: task.milestone as number })).filter((row) => row.user_story === task.user_story && row.status === task.status)
+    : task.user_story
+      ? await readScreen(client, { storyPage: task.user_story as number })
+      : [];
+  const at = rows.findIndex((row) => row.id === task.id);
+  const card = (row?: Row) => (row ? { id: row.id, ref: row.ref, subject: row.subject } : null);
+  return { ...task, neighbors: { previous: card(rows[at - 1]), next: card(at < 0 ? undefined : rows[at + 1]) } };
+}

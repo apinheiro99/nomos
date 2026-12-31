@@ -627,6 +627,8 @@ A única ordem que o agente vê e usa é a que a tela mostra. As posições inte
 | Coluna do Kanban (status e swimlane) | status | `kanban_order` |
 | Stories de um Epic | Epic | `epic_order` |
 
+Os `neighbors` da leitura de uma Task (`taiga_tasks_get`, `taiga_tasks_get_by_ref`) são a anterior e a próxima na célula do Taskboard; fora de uma Sprint, na lista da Story; `null` nas pontas. Eles substituem os `neighbors` do Taiga, que não seguem nenhuma tela.
+
 Um movimento grava posições únicas no container, relê a tela e responde `verified`. Se a gravação de uma Story mudasse a Sprint de uma Task, nada é gravado. A lista de Sprints segue as datas e não é reordenável. Kanban e Sprint não são sincronizados entre si.
 
 ### 4.4 MCP/API Surface

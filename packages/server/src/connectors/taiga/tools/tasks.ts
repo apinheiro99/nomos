@@ -5,6 +5,7 @@ import { TaigaClient } from "../client.js";
 import { listPage, pageArg, screenPage } from "./pagination.js";
 import { badDescription, bulkRefused, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
+import { withScreenNeighbors } from "../screen.js";
 import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
 
 /** A linked Task inherits the Sprint of its Story: another one is refused instead of silently ignored by Taiga. */
@@ -88,10 +89,10 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
 
   server.tool(
     "taiga_tasks_get",
-    "Get a task by ID.",
+    "Get a task by ID. neighbors are the Tasks above and below it on screen (Taskboard cell; Story page outside a Sprint).",
     { id: z.number().describe("Task ID") },
     async ({ id }) => {
-      const data = await client.get(`/tasks/${id}`);
+      const data = await withScreenNeighbors(client, await client.get(`/tasks/${id}`));
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },
@@ -102,16 +103,13 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
 
   server.tool(
     "taiga_tasks_get_by_ref",
-    "Get a task by ref and project.",
+    "Get a task by ref and project. neighbors are the Tasks above and below it on screen (Taskboard cell; Story page outside a Sprint).",
     {
       ref: z.number().describe("Task ref number"),
       project: z.number().describe("Project ID"),
     },
     async (params) => {
-      const data = await client.get(
-        "/tasks/by_ref",
-        params as Record<string, unknown>,
-      );
+      const data = await withScreenNeighbors(client, await client.get("/tasks/by_ref", params as Record<string, unknown>));
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

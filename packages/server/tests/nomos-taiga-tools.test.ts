@@ -494,3 +494,46 @@ test("moving a Task reconciles a lost PATCH response after verifying the committ
   assert.deepEqual([state.get(501).status, state.get(501).milestone], [7, 12]);
   await client.close();
 });
+
+/** Two cells of a Taskboard: rows come as Taiga answers them for order_by=us_order, with a Taiga `neighbors` that does not follow the screen. */
+function neighborFixture(milestone: number | null, storyOrder = false) {
+  const task = (ref: number, taskboard_order: number, us_order: number, more = {}) => ({ id: ref + 1000, ref, subject: `t${ref}`, project: 1, milestone, user_story: 9, status: 5, taskboard_order, us_order, ...more });
+  // Taskboard: 232, 231, 230 (231 and 230 tie); Story page: 230, 232, 231.
+  const rows = [task(232, 1, 2), task(231, 2, 3), task(230, 2, storyOrder ? 1 : 4), task(240, 0, 5, { status: 6 }), task(241, 0, 6, { user_story: 8 })];
+  const fake = fakeClient();
+  fake.get = async (path, params) => {
+    if (path === "/tasks") return rows.filter((row) => params.user_story === undefined || row.user_story === params.user_story);
+    const found = rows.find((row) => path === `/tasks/${row.id}` || (path === "/tasks/by_ref" && row.ref === params.ref));
+    const shown: Record<string, unknown> = { ...found! };
+    delete shown.taskboard_order;
+    delete shown.us_order;
+    return { ...shown, neighbors: { previous: { id: 1, ref: 1, subject: "taiga" }, next: null } };
+  };
+  return fake;
+}
+
+async function neighborRefs(client, name: string, args: Record<string, unknown>) {
+  const result = await client.callTool({ name, arguments: args });
+  assert.doesNotMatch(result.content[0].text, /taskboard_order|us_order/);
+  const { neighbors } = JSON.parse(result.content[0].text);
+  return [neighbors.previous?.ref ?? null, neighbors.next?.ref ?? null];
+}
+
+test("task neighbors follow the visible Taskboard cell, by ref and by id", async () => {
+  const client = await connected(neighborFixture(197));
+  for (const [ref, expected] of [[232, [null, 231]], [231, [232, 230]], [230, [231, null]], [240, [null, null]], [241, [null, null]]] as const) {
+    assert.deepEqual(await neighborRefs(client, "taiga_tasks_get_by_ref", { ref, project: 1 }), expected, `#${ref}`);
+    assert.deepEqual(await neighborRefs(client, "taiga_tasks_get", { id: ref + 1000 }), expected, `id of #${ref}`);
+  }
+  await client.close();
+});
+
+test("task neighbors outside a Sprint follow the Story page", async () => {
+  const fake = neighborFixture(null, true);
+  const read = fake.get;
+  // Taiga answers order_by=us_order already sorted by it
+  fake.get = async (path, params) => (path === "/tasks" ? (await read(path, params)).sort((a, b) => a.us_order - b.us_order) : read(path, params));
+  const client = await connected(fake);
+  assert.deepEqual(await neighborRefs(client, "taiga_tasks_get_by_ref", { ref: 231, project: 1 }), [232, 240]);
+  await client.close();
+});
