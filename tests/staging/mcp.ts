@@ -372,6 +372,37 @@ test("the default workflow allows and refuses what the scenario file says", asyn
 type Card = { id: number; ref: number; version: number; status: number; assigned_to: number | null };
 type Answer = { decision?: string; reason?: string; code?: string; detail?: string; steps?: { name: string; detail: string }[]; promotion?: { from: string; to: string; decision: string } };
 
+test("an Epic and an Issue move by an active workflow and no direct call changes their status", async (t) => {
+  const { Claude: claude } = await agents();
+  const project = await projectFromTemplate(claude, "epic-issue");
+  await cardsGoTo(claude, project.id, { claude: "claude" }, "claude");
+  const types = [["epic", "taiga_epics"], ["issue", "taiga_issues"]] as const;
+  const draft = await ok<Version>(claude, "nomos_create_draft", { project_id: project.id });
+  const added = { states: [] as object[], transitions: [] as object[] }, path: Record<string, { id: number; name: string }[]> = {};
+  for (const [type] of types) {
+    const [from, to] = path[type] = await ok<{ id: number; name: string }[]>(claude, `nomos_list_${type}_statuses`, { project_id: project.id });
+    const state = (status: typeof from, initial: boolean) => ({ id: `${type}-${status.id}`, itemType: type, name: status.name, color: "#000000", initial, terminal: !initial, active: false, connectorStatus: String(status.id), x: 0, y: 0 });
+    added.states.push(state(from, true), state(to, false));
+    added.transitions.push({ id: `${type}-go`, from: `${type}-${from.id}`, to: `${type}-${to.id}`, guards: [], effects: [] });
+  }
+  const saved = await ok<Version>(claude, "nomos_save_draft", { project_id: project.id, version: draft.number, revision: draft.revision, document: { ...draft.document, states: [...draft.document.states, ...added.states], transitions: [...draft.document.transitions, ...added.transitions] } });
+  await ok(claude, "nomos_activate_workflow", { project_id: project.id, version: saved.number, revision: saved.revision, idempotency_key: `e2e-${number}-epic-issue-v2` });
+
+  for (const [type, tools] of types) {
+    const [from, to] = path[type];
+    const card = await ok<Card>(claude, `${tools}_create`, { project: project.taiga, subject: `E2E ${number} governed ${type}` });
+    const read = () => ok<Card>(claude, `${tools}_get`, { id: card.id });
+    assert.equal((await read()).status, from.id);
+    const moved = await ok<Answer>(claude, "nomos_execute_transition", { project_id: project.id, item: card.ref, type, to: to.name, idempotency_key: `e2e-${number}-${type}-go` });
+    assert.equal(moved.decision, "ALLOW", JSON.stringify(moved));
+    const after = await read();
+    assert.equal(after.status, to.id);
+    await refused(claude, `${tools}_update`, { id: card.id, version: after.version, status: from.id }, "governed-property");
+    assert.equal((await read()).status, to.id);
+    t.diagnostic(`${type} #${card.ref}: ${from.name} -> ${to.name} by NOMOS; direct change back refused`);
+  }
+});
+
 // Each case rereads status, assignee and comments in Taiga. Two identities that are two real Taiga accounts, each with its own NOMOS token.
 test("only the assignee of a card moves or comments it", async (t) => {
   const { Claude: claude, GPT: gpt } = await agents();

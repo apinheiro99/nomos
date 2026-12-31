@@ -1714,5 +1714,12 @@ for (const [type, path, label] of [["epic", "epics", "Epic"], ["issue", "issues"
     assert.deepEqual([moved.decision, moved.itemType, Number(tables[path][0].status)], ["ALLOW", type, to.id]);
     const refusal = await use.admit(createTaigaConnector(client), `taiga_${path}_update`, { id: 901, version: 2, status: from.id });
     assert.equal(refusal && "code" in refusal && refusal.code, "governed-property");
+
+    // Changed by hand in the Connector: reconciled and journalled as a Task is, and the status is never written.
+    const outside = () => use.executions.statusMoved(String(project), { entity: type, ref: 9, from: to.name!, to: from.name!, at: new Date().toISOString() });
+    tables[path][0].status = from.id;
+    await outside();
+    const [event] = (await use.audit.list(id, { type: "transition" })).items.filter((e) => e.actor === "NOMOS");
+    assert.deepEqual([event.summary, event.result, Number(tables[path][0].status)], [`${label} #9: ${to.name} → ${from.name} outside NOMOS`, "deny", from.id]);
   }));
 }
