@@ -12,6 +12,7 @@ function fakeClient() {
   return {
     calls,
     async getAll(path, params) { return this.get(path, params); },
+    async getKeeping(_keep, path, params) { return this.get(path, params); },
     async get(path, params) {
       calls.push(["GET", path, params]);
       return { ok: true, path, params: params ?? null };

@@ -3,25 +3,26 @@ import assert from "node:assert/strict";
 import { z } from "zod";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
 
-// Story #146 / Issue #91, contract verified live in sandbox project 49 (mock data only here):
-// - Tasks: ONE order, taskboard_order (the taskboard column = same status + milestone), the only Task position this MCP has
-//   (PO decision 2026-11-20; us_order is gone). kind "task" moves a Task inside its own column; it is written only by
-//   POST /tasks/bulk_update_taskboard_order with bulk_tasks [{task_id, order}]; bulk writes are exact, so a move renumbers its
-//   column 1..n. Reads: order_by=taskboard_order is NOT honoured (verified live), so reads sort client-side.
-// - Stories in a Sprint: PATCH /userstories/{id} {sprint_order, version}. The deployment shifts on collision:
-//   setting an occupied order puts the item BEFORE the occupant ("before X" = X.order, "after X" = X.order+1).
-//   Reads need order_by=sprint_order.
-// - Story in Epic: PATCH /epics/{e}/related_userstories/{us} {order}, same shift-on-collision.
-// - Sprint order: no supported API (Issue #89 rejected): typed unsupported result, no writes.
+// Issue #225: the only order that matters is the one the Taiga screens show. The fake below copies what the pinned taiga-back does
+// (order_by ties broken by -id; the bulk routes write exact positions; the backlog and Sprint routes also set the Sprint of the
+// Stories' Tasks) and each screen sorts as the installed front end does:
+// - Taskboard cell (same Story and status): taskboard_order, then us_order.   Story page Task list: us_order.
+// - Sprint: sprint_order, then backlog_order, then ref.   Backlog, Kanban, Epic: their own field.
+// - The list of Sprints itself has no supported order.
 const realFetch = globalThis.fetch;
-let requests, world;
+let requests, world, ignoreWrites, failOn;
+
+const task = (id, user_story, status, taskboard_order, us_order, milestone = 50) => ({ id, ref: id, project: 49, user_story, status, taskboard_order, us_order, milestone });
+const story = (id, o = {}) => ({ id, ref: id, project: 49, milestone: 50, status: 7, swimlane: null, version: 1, sprint_order: id, backlog_order: id, kanban_order: id, epic_order: id, ...o });
 
 beforeEach(() => {
   requests = [];
+  ignoreWrites = false;
+  failOn = undefined;
   world = {
-    tasksInColumn: [{ id: 1, taskboard_order: 1, status: 332, milestone: 50 }, { id: 2, taskboard_order: 2, status: 332, milestone: 50 }, { id: 3, taskboard_order: 3, status: 332, milestone: 50 }],
-    storiesInSprint: [{ id: 11, sprint_order: 10, version: 4 }, { id: 12, sprint_order: 20, version: 7 }, { id: 13, sprint_order: 30, version: 2 }],
-    epicRelations: [{ user_story: 11, order: 1 }, { user_story: 12, order: 2 }, { user_story: 13, order: 3 }],
+    tasks: [task(1, 100, 332, 1, 1), task(2, 100, 332, 2, 2), task(3, 100, 332, 3, 3)],
+    stories: [story(11), story(12), story(13)],
+    milestones: [],
   };
   globalThis.fetch = async (url, init = {}) => {
     if (String(url).endsWith("/auth")) return new Response(JSON.stringify({ auth_token: "t", refresh: "r" }), { status: 200 });
@@ -29,118 +30,198 @@ beforeEach(() => {
     const path = u.pathname.replace(/^.*\/api\/v1/, "");
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
-    requests.push({ method, path, query: Object.fromEntries(u.searchParams), body });
-    // Taiga answers a list 30 rows a page unless pagination is disabled.
-    const ok = (x) => new Response(JSON.stringify(Array.isArray(x) && !new Headers(init.headers).has("x-disable-pagination") ? x.slice(0, 30) : x), { status: 200 });
+    const q = Object.fromEntries(u.searchParams);
+    requests.push({ method, path, query: q, body });
+    const all = new Headers(init.headers).has("x-disable-pagination");
+    const ok = (x) => new Response(JSON.stringify(Array.isArray(x) && !all ? x.slice(0, 30) : x), { status: 200 });
+    const list = (rows) => {
+      let out = rows;
+      for (const k of ["project", "milestone", "status", "user_story"]) if (q[k] !== undefined) out = out.filter((r) => String(r[k]) === q[k]);
+      if (q.milestone__isnull === "true") out = out.filter((r) => r.milestone === null);
+      return q.order_by ? [...out].sort((a, b) => a[q.order_by] - b[q.order_by] || b.id - a.id) : out;
+    };
+    const set = (rows, id, patch) => { if (!ignoreWrites) Object.assign(rows.find((r) => r.id === id), patch); };
+    const one = (rows) => rows.find((r) => r.id === Number(path.split("/")[2]));
     if (method === "GET") {
-      if (path === "/tasks") return ok(world.tasksInColumn);
-      if (path.startsWith("/tasks/")) { const id = Number(path.split("/")[2]); return ok({ id, user_story: 100, milestone: 50, status: 332, project: 49, ...(world.taskOverride?.[id] ?? {}) }); }
-      if (path === "/userstories") return ok(world.storiesInSprint);
-      if (path.startsWith("/userstories/")) return ok(world.storiesInSprint.find((s) => s.id === Number(path.split("/")[2])) ?? { id: 0, milestone: 50, project: 49 });
-      if (path.endsWith("/related_userstories")) return ok(world.epicRelations);
+      if (path === "/tasks") return ok(list(world.tasks));
+      if (path.startsWith("/tasks/")) return ok(one(world.tasks));
+      if (path === "/userstories") return ok(list(world.stories));
+      if (path.startsWith("/userstories/")) return ok(one(world.stories));
+      if (path === "/milestones") return ok(world.milestones);
+      if (path.startsWith("/milestones/")) return ok(one(world.milestones));
     }
-    return ok({ ...body });
+    if (path === failOn) return new Response("{}", { status: 400 });
+    if (path === "/tasks/bulk_update_taskboard_order") for (const t of body.bulk_tasks) set(world.tasks, t.task_id, { taskboard_order: t.order });
+    if (path === "/tasks/bulk_update_us_order") for (const t of body.bulk_tasks) set(world.tasks, t.task_id, { us_order: t.order });
+    if (path === "/userstories/bulk_update_backlog_order") body.bulk_userstories.forEach((id, i) => set(world.stories, id, { backlog_order: i + 1 }));
+    if (path === "/userstories/bulk_update_kanban_order") body.bulk_userstories.forEach((id, i) => set(world.stories, id, { kanban_order: i + 1 }));
+    if (path === "/userstories/bulk_update_milestone") for (const s of body.bulk_stories) set(world.stories, s.us_id, { sprint_order: s.order });
+    const relation = path.match(/^\/epics\/\d+\/related_userstories\/(\d+)$/);
+    if (relation) set(world.stories, Number(relation[1]), { epic_order: body.order });
+    const known = relation || /^\/(tasks|userstories)\/bulk_update_(taskboard|us|backlog|kanban)_order$|^\/userstories\/bulk_update_milestone$/.test(path);
+    return known ? ok({}) : new Response("{}", { status: 404 });
   };
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-async function tool() {
-  const mod = await import("../dist/connectors/taiga/tools/move.js").catch(() => ({}));
-  assert.equal(typeof mod.registerMoveTools, "function", "registerMoveTools missing in NOMOS Taiga Connector");
+const client = () => new TaigaClient({ url: "http://taiga.invalid", username: "u", password: "p" });
+async function tools(module = "move", register = "registerMoveTools") {
+  const mod = await import(`../dist/connectors/taiga/tools/${module}.js`);
   const reg = {};
-  mod.registerMoveTools({ tool: (name, _d, schema, handler) => { reg[name] = { schema, handler }; } }, new TaigaClient({ url: "http://taiga.invalid", username: "u", password: "p" }));
-  assert.ok(reg.taiga_move, "taiga_move missing");
-  return reg.taiga_move;
+  mod[register]({ tool: (name, _d, schema, handler) => { reg[name] = { schema, handler }; } }, client());
+  return reg;
 }
-const run = async (args) => { const t = await tool(); return t.handler(z.object(t.schema).parse(args), {}); };
+const call = async (tool, args) => tool.handler(z.object(tool.schema).parse(args), {});
+const run = async (args) => call((await tools()).taiga_move, args);
 const writes = () => requests.filter((r) => r.method !== "GET");
 const text = (r) => JSON.parse(r.content[0].text);
+const down = { kind: "task", id: 1, container_id: 50, direction: "down" };
 
-test("a column longer than one Taiga page is read whole", async () => {
-  world.tasksInColumn = Array.from({ length: 35 }, (_, i) => ({ id: i + 1, taskboard_order: i + 1, status: 332, milestone: 50 }));
-  await run({ kind: "task", id: 35, container_id: 50, direction: "up" });
-  assert.equal(writes()[0]?.body.bulk_tasks.length, 35);
+test("taiga_move takes an intent and a screen, never a raw position", async () => {
+  const { schema } = (await tools()).taiga_move;
+  assert.ok(!("order" in schema));
+  for (const kind of ["task", "story_in_sprint", "story_in_backlog", "story_in_kanban", "story_in_epic", "sprint"]) assert.equal(schema.kind.safeParse(kind).success, true, kind);
 });
 
-test("taiga_move exposes intent fields, not raw order numbers", async () => {
-  const t = await tool();
-  for (const k of ["kind", "id", "container_id", "direction", "before_id", "after_id"]) assert.ok(k in t.schema, `${k} missing`);
-  assert.ok(!("order" in t.schema), "raw order must not be the primary interface");
+test("task: the cell is Story and status, so up never swaps with a Task of another Story", async () => {
+  world.tasks = [task(1, 100, 332, 1, 1), task(9, 200, 332, 2, 1), task(2, 100, 332, 3, 2)];
+  const r = text(await run({ kind: "task", id: 2, container_id: 50, direction: "up" }));
+  assert.deepEqual(r.order, [2, 1]);
+  assert.equal(r.verified, true);
 });
 
-test("task down: one taskboard_order bulk write scoped to the Task's status and Sprint, renumbering the column 1..n", async () => {
-  await run({ kind: "task", id: 1, container_id: 50, direction: "down" });
+test("task: a tie on the Taskboard is read with us_order, as the screen does", async () => {
+  // Screen: 2 then 1. Both have taskboard_order 1.
+  world.tasks = [task(1, 100, 332, 1, 2), task(2, 100, 332, 1, 1)];
+  const noop = text(await run({ kind: "task", id: 2, container_id: 50, direction: "up" }));
+  assert.equal(noop.noop, "already_first");
+  assert.deepEqual(noop.order, [2, 1]);
+  assert.equal(writes().length, 0);
+  assert.deepEqual(text(await run({ kind: "task", id: 1, container_id: 50, direction: "up" })).order, [1, 2]);
+});
+
+test("task: after a move the Taskboard and the Story page show the same order, with no two Tasks on one position", async () => {
+  world.tasks = [task(1, 100, 332, 1, 1), task(4, 100, 400, 1, 2), task(2, 100, 332, 2, 3), task(9, 200, 332, 2, 3)];
+  const r = text(await run(down));
+  assert.equal(r.verified, true);
+  const at = (id) => world.tasks.find((t) => t.id === id);
+  assert.ok(at(2).taskboard_order < at(1).taskboard_order, "Taskboard");
+  assert.ok(at(2).us_order < at(1).us_order, "Story page");
+  assert.ok(at(4).us_order > at(2).us_order && at(4).us_order < at(1).us_order, "a Task of another status keeps its place on the Story page");
+  for (const key of ["taskboard_order", "us_order"]) {
+    const column = world.tasks.filter((t) => key === "us_order" || t.status === 332).map((t) => t[key]);
+    assert.equal(new Set(column).size, column.length, key);
+  }
+});
+
+test("task: a storyless Task moves on the Taskboard and writes no Story page order", async () => {
+  world.tasks = [task(1, null, 332, 1, 1), task(2, null, 332, 2, 2)];
+  assert.equal(text(await run(down)).verified, true);
   assert.deepEqual(writes().map((w) => w.path), ["/tasks/bulk_update_taskboard_order"]);
-  assert.deepEqual(writes()[0].body.bulk_tasks, [{ task_id: 2, order: 1 }, { task_id: 1, order: 2 }, { task_id: 3, order: 3 }]);
-  assert.equal(writes()[0].body.status_id, 332);
-  assert.equal(writes()[0].body.milestone_id, 50);
-  assert.equal(requests.find((r) => r.method === "GET" && r.path === "/tasks").query.order_by, "taskboard_order");
 });
 
-test("task: only taskboard_order exists; the us_order kinds are gone and a container that is not the Task's Sprint writes nothing", async () => {
-  const t = await tool();
-  for (const kind of ["task_in_story", "task_in_taskboard"]) assert.equal(z.object(t.schema).safeParse({ kind, id: 1, container_id: 50, direction: "up" }).success, false, kind);
-  const r = await run({ kind: "task", id: 1, container_id: 999, direction: "down" });
-  assert.equal(r.isError, true);
+test("task: a column longer than one Taiga page is read whole", async () => {
+  world.tasks = Array.from({ length: 35 }, (_, i) => task(i + 1, 100, 332, i + 1, i + 1));
+  await run({ kind: "task", id: 35, container_id: 50, direction: "up" });
+  assert.equal(writes()[0].body.bulk_tasks.length, 35);
+});
+
+test("task: a container that is not the Task's Sprint writes nothing", async () => {
+  const r = await run({ ...down, container_id: 999 });
   assert.equal(text(r).code, "container_is_not_the_task_sprint");
   assert.equal(writes().length, 0);
 });
 
-test("story_in_sprint: before takes the occupant's order, after takes occupant order + 1, one PATCH with fresh version", async () => {
-  await run({ kind: "story_in_sprint", id: 13, container_id: 50, before_id: 12 });
-  assert.deepEqual(writes().map((w) => [w.method, w.path, w.body]), [["PATCH", "/userstories/13", { sprint_order: 20, version: 2 }]]);
-  requests.length = 0;
-  await run({ kind: "story_in_sprint", id: 11, container_id: 50, after_id: 12 });
-  assert.deepEqual(writes().map((w) => [w.path, w.body]), [["/userstories/11", { sprint_order: 21, version: 4 }]]);
+test("a write the re-read does not show fails closed", async () => {
+  ignoreWrites = true;
+  for (const args of [down, { kind: "story_in_sprint", id: 13, container_id: 50, direction: "up" }]) {
+    const r = await run(args);
+    assert.equal(text(r).verified, false, args.kind);
+    assert.equal(r.isError, true, args.kind);
+  }
 });
 
-test("story_in_sprint up/down resolve the neighbour, never send raw positions from the caller", async () => {
-  await run({ kind: "story_in_sprint", id: 12, container_id: 50, direction: "up" });
-  assert.deepEqual(writes().map((w) => w.body), [{ sprint_order: 10, version: 7 }]);
-  assert.equal(requests.find((r) => r.method === "GET" && r.path === "/userstories").query.order_by, "sprint_order");
-});
-
-test("story_in_epic: one PATCH of the relation with order only", async () => {
-  await run({ kind: "story_in_epic", id: 13, container_id: 5, direction: "up" });
-  assert.deepEqual(writes().map((w) => [w.method, w.path, w.body]), [["PATCH", "/epics/5/related_userstories/13", { order: 2 }]]);
-});
-
-test("boundary: up on the first and down on the last are no-ops with zero writes", async () => {
-  const first = text(await run({ kind: "task", id: 1, container_id: 50, direction: "up" }));
-  const last = text(await run({ kind: "story_in_epic", id: 13, container_id: 5, direction: "down" }));
-  assert.equal(writes().length, 0, JSON.stringify(writes()));
-  assert.equal(first.moved, false); assert.equal(last.moved, false);
-  assert.ok(first.noop && last.noop, "noop reason missing");
-});
-
-test("sprint moves return a typed unsupported result and write nothing", async () => {
-  const r = await run({ kind: "sprint", id: 50, container_id: 49, direction: "up" });
-  assert.equal(writes().length, 0);
+test("task: when the Story page write fails after the Taskboard write, the answer says what each screen shows", async () => {
+  world.tasks = [task(1, 100, 332, 1, 1), task(2, 100, 332, 2, 2)];
+  failOn = "/tasks/bulk_update_us_order";
+  const r = await run(down);
   assert.equal(r.isError, true);
-  assert.equal(text(r).code, "sprint_order_unsupported");
+  const { message, ...answer } = text(r);
+  assert.ok(message);
+  assert.deepEqual(answer, { moved: true, code: "write_failed", verified: false, order: [2, 1], story_page: [1, 2] });
 });
 
-test("exactly one of direction, before_id, after_id is required", async () => {
-  const none = await run({ kind: "task", id: 2, container_id: 50 });
-  const two = await run({ kind: "task", id: 2, container_id: 50, direction: "up", before_id: 1 });
-  assert.equal(none.isError, true); assert.equal(two.isError, true);
+test("a refused write is reported as failed, with the order still on screen", async () => {
+  failOn = "/userstories/bulk_update_milestone";
+  const r = await run({ kind: "story_in_sprint", id: 13, container_id: 50, direction: "up" });
+  assert.equal(r.isError, true);
+  assert.equal(text(r).code, "write_failed");
+  assert.equal(text(r).moved, false);
+});
+
+const storyMoves = [
+  ["story_in_sprint", 50, "sprint_order", {}],
+  ["story_in_backlog", 49, "backlog_order", { milestone: null }],
+  ["story_in_kanban", 7, "kanban_order", {}],
+  ["story_in_epic", 5, "epic_order", {}],
+];
+for (const [kind, container_id, key, extra] of storyMoves) {
+  test(`${kind}: the moved Story lands where asked and every Story gets its own position`, async () => {
+    world.tasks = [];
+    world.stories = [story(11, { ...extra, [key]: 1 }), story(12, { ...extra, [key]: 1 }), story(13, { ...extra, [key]: 30 })];
+    // Ties are shown newest first, except in a Sprint (backlog_order, then ref).
+    const shown = kind === "story_in_sprint" ? [11, 12, 13] : [12, 11, 13];
+    const r = text(await run({ kind, id: 13, container_id, before_id: shown[1] }));
+    assert.deepEqual(r.order, [shown[0], 13, shown[1]]);
+    assert.equal(r.verified, true);
+    assert.deepEqual([...world.stories.map((s) => s[key])].sort(), [1, 2, 3]);
+  });
+}
+
+test("story_in_kanban: the column is status and swimlane", async () => {
+  world.stories = [story(11), story(12, { swimlane: 3 }), story(13)];
+  assert.deepEqual(text(await run({ kind: "story_in_kanban", id: 13, container_id: 7, direction: "up" })).order, [13, 11]);
+  assert.equal(text(await run({ kind: "story_in_kanban", id: 13, container_id: 8, direction: "up" })).code, "container_is_not_the_story_status");
+});
+
+test("a Story write that would change the Sprint of a Task is refused without writing", async () => {
+  world.tasks = [task(1, 11, 332, 1, 1, 51)];
+  const sprint = await run({ kind: "story_in_sprint", id: 13, container_id: 50, direction: "up" });
+  assert.equal(text(sprint).code, "would_change_a_task_sprint");
+  world.stories = [story(11, { milestone: null }), story(12, { milestone: null })];
+  const backlog = await run({ kind: "story_in_backlog", id: 12, container_id: 49, direction: "up" });
+  assert.equal(text(backlog).code, "would_change_a_task_sprint");
   assert.equal(writes().length, 0);
 });
 
-test("every successful move re-reads after the last write and returns the verified order", async () => {
-  const r = await run({ kind: "story_in_epic", id: 13, container_id: 5, direction: "up" });
-  const lastWrite = requests.map((x) => x.method).lastIndexOf("PATCH");
-  assert.ok(requests.slice(lastWrite + 1).some((x) => x.method === "GET"), "no re-read after the write");
-  assert.ok(Array.isArray(text(r).order), "result lacks the re-read order");
+test("boundaries are no-ops and the Sprint list is unsupported, all with zero writes", async () => {
+  assert.equal(text(await run({ kind: "task", id: 1, container_id: 50, direction: "up" })).noop, "already_first");
+  assert.equal(text(await run({ kind: "story_in_epic", id: 13, container_id: 5, direction: "down" })).noop, "already_last");
+  assert.equal(text(await run({ kind: "sprint", id: 50, container_id: 49, direction: "up" })).code, "sprint_order_unsupported");
+  assert.equal((await run({ kind: "task", id: 2, container_id: 50 })).isError, true);
+  assert.equal((await run({ kind: "task", id: 2, container_id: 50, direction: "up", before_id: 1 })).isError, true);
+  assert.equal(writes().length, 0);
 });
 
-// Story #146 "no success without visible order verification": a taskboard write that the re-read does not show fails closed.
-test("task: the bulk write is accepted but the column re-read keeps the old order -> fails closed", async () => {
-  const r = await run({ kind: "task", id: 3, container_id: 50, direction: "up" });
-  const body = text(r);
-  assert.equal(body.moved, true);
-  assert.equal(body.verified, false);
-  assert.equal(r.isError, true);
+test("lists come back in screen order and without internal positions", async () => {
+  world.tasks = [task(1, 100, 332, 2, 1), task(2, 100, 332, 1, 2)];
+  world.stories = [story(11, { sprint_order: 2, epic_order: 1, kanban_order: 2 }), story(12, { sprint_order: 1, epic_order: 2, kanban_order: 1 })];
+  world.milestones = [{ id: 50, user_stories: world.stories }];
+  const tasks = await tools("tasks", "registerTaskTools");
+  const stories = await tools("userstories", "registerUserStoryTools");
+  const milestones = await tools("milestones", "registerMilestoneTools");
+  const read = async (tool, args) => {
+    const out = text(await call(tool, args));
+    assert.doesNotMatch(JSON.stringify(out), /_order"/);
+    return (out.user_stories ?? out[0]?.user_stories ?? out).map((r) => r.id);
+  };
+  assert.deepEqual(await read(tasks.taiga_tasks_list, { milestone: 50 }), [2, 1], "Taskboard");
+  assert.deepEqual(await read(tasks.taiga_tasks_list, { user_story: 100 }), [1, 2], "Story page");
+  assert.deepEqual(await read(stories.taiga_userstories_list, { milestone: 50 }), [12, 11]);
+  assert.deepEqual(await read(stories.taiga_userstories_list, { epic: 5 }), [11, 12]);
+  assert.deepEqual(await read(stories.taiga_userstories_list, { project: 49, status: 7 }), [12, 11]);
+  assert.deepEqual(await read(milestones.taiga_milestones_get, { id: 50 }), [12, 11]);
+  assert.deepEqual(await read(milestones.taiga_milestones_list, {}), [12, 11]);
 });

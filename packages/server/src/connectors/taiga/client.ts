@@ -165,13 +165,13 @@ export class TaigaClient {
   }
 
   // One page of a list endpoint with Taiga's own pagination headers (the single place the page metadata is read, see tools/pagination.ts).
-  async getPage(path: string, params?: Record<string, unknown>): Promise<{ data: unknown; headers: Headers }> {
+  async getPage(path: string, params?: Record<string, unknown>, keep?: readonly string[]): Promise<{ data: unknown; headers: Headers }> {
     let headers = new Headers();
-    const data = await this.request("GET", path, { params, onHeaders: (h) => { headers = h; } });
+    const data = await this.request("GET", path, { params, keep, onHeaders: (h) => { headers = h; } });
     return { data, headers };
   }
 
-  // An internal read, every row, that needs hidden position keys (only taiga_userstory_move_to_backlog reads backlog_order); never returned to callers.
+  // An internal read, every row, that needs hidden position keys; never returned to callers as it is.
   async getKeeping(keep: readonly string[], path: string, params?: Record<string, unknown>): Promise<unknown> {
     return this.request("GET", path, { params, keep, allPages: true });
   }
