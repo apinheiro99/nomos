@@ -218,7 +218,7 @@ test("lists come back in screen order and without internal positions", async () 
     return (out.user_stories ?? out[0]?.user_stories ?? out).map((r) => r.id);
   };
   assert.deepEqual(await read(tasks.taiga_tasks_list, { milestone: 50 }), [2, 1], "Taskboard");
-  assert.deepEqual(await read(tasks.taiga_tasks_list, { user_story: 100 }), [1, 2], "Story page");
+  assert.deepEqual(await read(tasks.taiga_tasks_list, { user_story: 100 }), [2, 1], "a Sprint Story follows the Taskboard");
   assert.deepEqual(await read(stories.taiga_userstories_list, { milestone: 50 }), [12, 11]);
   assert.deepEqual(await read(stories.taiga_userstories_list, { epic: 5 }), [11, 12]);
   assert.deepEqual(await read(stories.taiga_userstories_list, { project: 49, status: 7 }), [12, 11]);

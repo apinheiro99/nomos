@@ -39,7 +39,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
       order_by: z.string().optional(),
     },
     async (params) => {
-      const screen = params.user_story !== undefined ? { storyPage: params.user_story } : params.milestone !== undefined ? { taskboard: params.milestone } : undefined;
+      const screen = params.user_story !== undefined ? { story: params.user_story } : params.milestone !== undefined ? { taskboard: params.milestone } : undefined;
       const data = screen && !params.order_by ? await screenPage(client, screen, params) : await listPage(client, "/tasks", params);
       return {
         content: [
