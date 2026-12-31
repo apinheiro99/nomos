@@ -1712,6 +1712,9 @@ for (const [type, path, label] of [["epic", "epics", "Epic"], ["issue", "issues"
     assert.deepEqual([view.state, view.transitions.map((t) => [t.to, t.decision])], [from.name, [[to.name, "ALLOW"]]]);
     const moved = await use.executions.execute(id, { item: 9, type, to: to.name!, actor: "Claude" }, "e1");
     assert.deepEqual([moved.decision, moved.itemType, Number(tables[path][0].status)], ["ALLOW", type, to.id]);
+    // Who holds it is told and the move is journalled, as for a Task.
+    assert.deepEqual((await pool.query("SELECT item_kind, item_ref FROM notifications")).rows, [{ item_kind: type, item_ref: 9 }]);
+    assert.equal((await use.audit.list(id, { type: "transition" })).items.length, 1);
     const refusal = await use.admit(createTaigaConnector(client), `taiga_${path}_update`, { id: 901, version: 2, status: from.id });
     assert.equal(refusal && "code" in refusal && refusal.code, "governed-property");
 
