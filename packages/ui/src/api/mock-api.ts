@@ -137,7 +137,7 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
       list: () => answer(() => [...data.values()].map((p) => p.project)),
       statuses: (projectId, type = "task") => answer(() => [...(itemStatuses(find(projectId))[type] ?? [])]),
       available: () => answer(() => AVAILABLE.filter((a) => ![...data.values()].some((p) => p.project.connectorProject === a.id))),
-      connectorProjects: () => answer(() => [...AVAILABLE, ...[...data.values()].filter((p) => !AVAILABLE.some((a) => a.id === p.project.connectorProject)).map((p) => ({ id: p.project.connectorProject, name: p.project.name, statuses: [] }))]),
+      connectorProjects: () => answer(() => [...AVAILABLE, ...[...data.values()].filter((p) => !AVAILABLE.some((a) => a.id === p.project.connectorProject)).map((p) => ({ id: p.project.connectorProject, name: p.project.name, statuses: p.statuses, storyStatuses: p.storyStatuses }))]),
       update: (projectId, change) => answer(() => Object.assign(find(projectId).project, ProjectEdit.parse(change))),
       create: (input, key) => answer(() => once(key, () => {
         const { name, connectorProject, start } = NewProject.parse(input);
@@ -148,9 +148,8 @@ export function createMockApi(scenario: Scenario = "normal", slowMs = 1500, demo
         const project: Project = {
           id: newId(), name, connector: "taiga", connectorProject: source.id, capabilities: CAPABILITIES, activeVersion: null, createdAt: now(),
         };
-        const storyStatuses = "storyStatuses" in source ? source.storyStatuses ?? [] : [];
-        const document = fromTemplate ? bindStates(defaultDocument(), { task: source.statuses, story: storyStatuses }) : firstWorkflow(start, { task: source.statuses, story: storyStatuses }, newId);
-        const created: ProjectData = { project, statuses: source.statuses, storyStatuses, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
+        const document = fromTemplate ? bindStates(defaultDocument(), { task: source.statuses, story: source.storyStatuses }) : firstWorkflow(start, { task: source.statuses, story: source.storyStatuses }, newId);
+        const created: ProjectData = { project, statuses: source.statuses, storyStatuses: source.storyStatuses, versions: [], directory: fromTemplate ? templateDirectory(template.template, "nomos") : emptyDirectory(), audit: [], drift: null };
         addVersion(created, document, null);
         data.set(project.id, created);
         record(created, { type: "configuration", summary: `Project ${name} created`, steps: [{ name: "Import", outcome: "done", detail: `${document.states.length} States imported.` }] });
