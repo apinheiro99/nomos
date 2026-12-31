@@ -1,7 +1,7 @@
 ---
 title: NOMOS Staging Branch
-version: 1.0.0
-updated: 2026-12-23
+version: 1.1.0
+updated: 2026-12-31
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -19,11 +19,16 @@ Test a branch on the staging server without reaching production. Used while NOMO
 
 ## Procedure
 
-`staging` is protected and accepts force push. A push to it runs the pipeline up to the staging E2E: no release tag, no GitHub publication, no production. Every other branch only validates.
+`staging` is a temporary pipeline target, not a development branch to merge. Its protection rule lets Maintainers push, merge and force-push, and stays in place while the branch is absent. A push to it runs the pipeline up to the staging E2E: no release tag, no GitHub publication, no production. Every other branch only validates.
 
 1. The branch under test contains the current `main`.
 2. `git push --force origin <branch>:staging`. Tests are skipped when that commit already passed.
 3. A fix committed on `staging` returns to its branch by merge request, without "delete source branch", before `staging` is overwritten again.
+4. After the final staging pipeline passes, confirm there is no open merge request from `staging` and no change that exists only there, then remove the branch. If a pipeline fails, keep `staging` until the cause is fixed, the fix is back on its source branch and the final pipeline passes.
+   - Remove the protection with the GitLab MCP `unprotect_branch` tool.
+   - `git push origin --delete staging`.
+   - Recreate the protection with `protect_branch`: push and merge for Maintainers, force push enabled.
+   - Verify that the branch is gone and the protection rule exists. The next push recreates the branch.
 
 ## Rules
 

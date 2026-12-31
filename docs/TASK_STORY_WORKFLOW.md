@@ -43,7 +43,7 @@ This reusable procedure defines a board-driven workflow for projects that use pa
 ### Validation — Validator
 
 - Read the complete live card and transition history by default. Review the full Task diff against the card and plan, then inspect nearby callers, consumers and failure paths for regressions. The executor’s test evidence is already recorded; do not rerun those tests unless the owner or active contract explicitly requires it.
-- If a defect is found, report exact evidence and return the card to In Progress through the tracker. Do not silently edit during Validation.
+- If review finds a narrowly scoped test-only correction that does not change production behavior, contracts or acceptance scope, the validator may fix it directly on the Task branch, run the focused check and record the change in the handoff. Do not route this kind of correction back to the executor. For a production-code defect or any correction that expands scope, report exact evidence and return the card to In Progress with one consolidated correction plan.
 - If review is clean, commit and push the Task branch to run the project's CI pipeline. Wait for the owner’s result; do not poll.
 - If the Task pipeline is green, integrate the Task branch into its Story branch, verify the commits, delete the Task branch locally and remotely, then move the Task to Done.
 - If review or Task CI finds a code defect, return that Task to In Progress through the tracker with one consolidated correction plan. Do not create a Story correction Task for a defect found before Task Done.

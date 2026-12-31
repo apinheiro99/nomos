@@ -217,9 +217,10 @@ export function createTemplates(pool: pg.Pool) {
     },
     async setCards(input: unknown): Promise<TemplateLibrary> {
       const cards = parseInput(CardTemplates, input, "template");
-      const { versions } = await library();
-      if (Object.values(cards).some((id) => id !== null && !versions.some((v) => v.id === id && v.type === "description"))) throw unknown();
       await locked(async (client) => {
+        // Read under the lock: a template deleted meanwhile is not stored.
+        const ids = (await client.query("SELECT id FROM template_versions WHERE type = 'description'")).rows.map((r) => r.id);
+        if (Object.values(cards).some((id) => id !== null && !ids.includes(id))) throw unknown();
         for (const [type, id] of Object.entries(cards)) await client.query("INSERT INTO card_templates VALUES ($1, $2) ON CONFLICT (item_type) DO UPDATE SET template_id = $2", [type, id]);
       });
       return library();
