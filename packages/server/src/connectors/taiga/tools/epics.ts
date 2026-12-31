@@ -177,12 +177,9 @@ export function registerEpicTools(server: McpServer, client: TaigaClient, contra
     { epic_id: z.number().describe("Epic ID") },
     async ({ epic_id }) => {
       const data = await client.getAll(`/epics/${epic_id}/related_userstories`);
-      // The deployment returns creation order and ignores the stored `order`: sort here, API order breaks ties.
+      // The deployment returns creation order and ignores the stored `order`: sort as the Epic screen does (ties: newest Story first).
       const sorted = Array.isArray(data)
-        ? data
-            .map((rel, i) => ({ rel, i }))
-            .sort((a, b) => (typeof a.rel?.order === "number" && typeof b.rel?.order === "number" ? a.rel.order - b.rel.order : 0) || a.i - b.i)
-            .map((x) => x.rel)
+        ? data.sort((a, b) => a.order - b.order || b.user_story - a.user_story).map((rel) => (delete rel.order, rel))
         : data;
       return {
         content: [
@@ -198,7 +195,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient, contra
     {
       epic_id: z.number().describe("Epic ID"),
       userstory_id: z.number().describe("User Story ID"),
-      order: z.number().describe("Position; the related_userstories list returns ascending order"),
+      order: z.number().describe("Position; the related_userstories list follows it"),
     },
     async ({ epic_id, userstory_id, order }) => {
       const data = await client.patch(`/epics/${epic_id}/related_userstories/${userstory_id}`, { order });

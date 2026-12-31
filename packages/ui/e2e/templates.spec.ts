@@ -594,9 +594,10 @@ test("#254: Use in projects puts the selected version in force wherever the temp
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
   // The screen opens on the draft of the example data: go to the version in force.
   await page.getByRole("button", { name: /^1\.1\.0 latest$/ }).click();
-  await page.locator(".react-flow").getByLabel("Transition To Do to In Progress", { exact: true }).focus();
-  await page.keyboard.press("Enter");
+  // Opening a version mounts the editor again: a selection made before that is lost with the old canvas.
+  await expect(version(page, "1.1.0")).toHaveAttribute("aria-current", "true");
   const inspector = page.getByRole("region", { name: "Inspector" });
+  await inspector.getByRole("button", { name: "To Do → In Progress" }).click();
   await expect(inspector.getByRole("button", { name: "Delete Transition" })).toBeVisible();
   const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
   await require.locator("summary").click();
@@ -609,7 +610,11 @@ test("#254: Use in projects puts the selected version in force wherever the temp
   await openText(page);
   await toEnd(page);
   await page.keyboard.type(" Say why.");
-  await page.getByRole("button", { name: /^Publish \d/ }).click();
+  const publish = page.getByRole("button", { name: /^Publish \d/ });
+  const published = (await publish.innerText()).replace("Publish ", "").trim();
+  await publish.click();
+  // Until the new version is on screen the text is unpublished, and "Use in projects" asks to discard it.
+  await expect(version(page, published)).toHaveAttribute("aria-current", "true");
   await page.getByRole("button", { name: "Use in projects" }).click();
   const dialog = page.getByRole("dialog", { name: /^Use Story Readiness \d+\.\d+\.\d+ in projects$/ });
   const all = dialog.getByRole("checkbox", { name: "All" });

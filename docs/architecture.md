@@ -614,6 +614,23 @@ Código atual reaproveitável inclui famílias já existentes:
 
 A implementação atual expõe as capabilities Taiga aprovadas por meio do Connector e do MCP. O runtime/testes são a autoridade da cobertura efetivamente entregue; **não declarar "full API coverage" sem inventário e teste explícitos contra a API Taiga**.
 
+#### Ordem visual
+
+A única ordem que o agente vê e usa é a que a tela mostra. As posições internas do Taiga não saem nas respostas; as listas já chegam ordenadas. `screen.ts` é o único lugar que conhece a ordem de cada tela:
+
+| Tela | Container do `taiga_move` | Ordem (empate: o mais novo primeiro, como o Taiga) |
+| --- | --- | --- |
+| Célula do Taskboard (mesma Story e status) | Sprint | `taskboard_order`, depois `us_order` |
+| Lista de Tasks da Story | (segue o movimento do Taskboard) | `us_order` |
+| Stories de uma Sprint | Sprint | `sprint_order`, `backlog_order`, `ref` |
+| Backlog | Projeto | `backlog_order` |
+| Coluna do Kanban (status e swimlane) | status | `kanban_order` |
+| Stories de um Epic | Epic | `epic_order` |
+
+Os `neighbors` da leitura de uma Task (`taiga_tasks_get`, `taiga_tasks_get_by_ref`) são a anterior e a próxima na célula do Taskboard; fora de uma Sprint, na lista da Story; `null` nas pontas. Eles substituem os `neighbors` do Taiga, que não seguem nenhuma tela.
+
+Um movimento grava posições únicas no container, relê a tela e responde `verified`. Se a gravação de uma Story mudasse a Sprint de uma Task, nada é gravado. A lista de Sprints segue as datas e não é reordenável. Kanban e Sprint não são sincronizados entre si.
+
 ### 4.4 MCP/API Surface
 
 NOMOS deve continuar sendo facilmente utilizável por agentes.
