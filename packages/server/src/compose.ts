@@ -3,7 +3,7 @@ import type pg from "pg";
 import { createAgentLogins } from "./agents/logins.js";
 import { createConnectorSettings, sealConnectorLogins } from "./connectors/settings.js";
 import { createTaigaConnector } from "./connectors/taiga/connector.js";
-import { followSprintOrder } from "./connectors/taiga/kanban-sync.js";
+import { followSprintOrders } from "./connectors/taiga/kanban-sync.js";
 import { taigaProjectSource } from "./connectors/taiga/projects.js";
 import { Problem } from "./problem.js";
 import { refusingClient, taigaSession } from "./connectors/taiga/session.js";
@@ -40,10 +40,7 @@ export async function composeNomos(databaseUrl: string | undefined): Promise<Nom
     if (following || !(await connected())) return;
     following = true;
     try {
-      for (const project of await useCases.projects.list()) {
-        if (project.connector !== "taiga" || project.activeVersion === null) continue;
-        await followSprintOrder(await taiga(), Number(project.connectorProject)).catch((e: Error) => process.stderr.write(`nomos kanban order: ${project.name}: ${e.message}\n`));
-      }
+      await followSprintOrders(await taiga(), await useCases.projects.list(), (message) => process.stderr.write(message));
     } finally {
       following = false;
     }

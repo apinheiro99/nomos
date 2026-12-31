@@ -23,6 +23,14 @@ export async function followSprintOrder(client: TaigaClient, project: number): P
   }
 }
 
+/** Every governed Taiga project, one at a time; one that fails is reported and does not stop the others. */
+export async function followSprintOrders(client: TaigaClient, projects: { name: string; connector: string; connectorProject: string; activeVersion: number | null }[], report: (message: string) => void): Promise<void> {
+  for (const project of projects) {
+    if (project.connector !== "taiga" || project.activeVersion === null) continue;
+    await followSprintOrder(client, Number(project.connectorProject)).catch((error: Error) => report(`nomos kanban order: ${project.name}: ${error.message}\n`));
+  }
+}
+
 export async function writeKanbanOrder(client: TaigaClient, project: number, status: number, swimlane: number | null, stories: Row[]): Promise<void> {
   await client.post("/userstories/bulk_update_kanban_order", { project_id: project, status_id: status, ...(swimlane === null ? {} : { swimlane_id: swimlane }), bulk_userstories: stories.map((story) => story.id) });
 }

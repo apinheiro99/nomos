@@ -1142,6 +1142,11 @@ test("an assignment after a manual move is tried again on a fresh read, a few ti
   state.move = async () => { throw Object.assign(new Error("version"), { status: 400 }); };
   await moved();
   assert.deepEqual([state.writes, await journal()], [5, ["deny", "allow"]]);
+
+  // The item moved on before the second try: left alone.
+  state.move = async () => { tables.tasks[0].status = status("In Progress"); throw Object.assign(new Error("version"), { status: 400 }); };
+  await moved();
+  assert.deepEqual([state.writes, await journal()], [6, ["deny", "allow"]]);
 }));
 
 test("the webhook reconciles a manual move once, whatever the number of deliveries", needsDatabase, () => withDatabase(async (pool) => {

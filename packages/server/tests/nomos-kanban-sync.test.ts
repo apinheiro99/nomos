@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { TaigaClient } from "../dist/connectors/taiga/client.js";
-import { followSprintOrder } from "../dist/connectors/taiga/kanban-sync.js";
+import { followSprintOrder, followSprintOrders } from "../dist/connectors/taiga/kanban-sync.js";
 
 const realFetch = globalThis.fetch;
 let writes, world;
@@ -50,4 +50,16 @@ test("open Sprints follow their dates; a closed Sprint is left alone", async () 
   world.stories = [story(1, { milestone: 52 }), story(2, { milestone: 40 }), story(3)];
   await sync();
   assert.deepEqual(writes[0].bulk_userstories, [3, 2, 1]);
+});
+
+test("only governed Taiga projects are followed, and one that fails does not stop the others", async () => {
+  world.stories = [story(1, { sprint_order: 2 }), story(2, { sprint_order: 1 })];
+  const reports: string[] = [];
+  const project = (name: string, connectorProject: string, o = {}) => ({ name, connector: "taiga", connectorProject, activeVersion: 1, ...o });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (String(url).includes("project=13") ? new Response("{}", { status: 500 }) : real(url, init));
+  await followSprintOrders(new TaigaClient({ url: "http://taiga.invalid", username: "u", password: "p" }), [project("broken", "13"), project("draft", "49", { activeVersion: null }), project("good", "49")], (m) => reports.push(m));
+  assert.equal(writes.length, 1);
+  assert.equal(reports.length, 1);
+  assert.match(reports[0], /broken/);
 });
