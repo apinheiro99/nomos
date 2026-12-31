@@ -23,7 +23,8 @@ export function apiContract(name: string, create: () => NomosApi | Promise<Nomos
     assert.equal(again.id, created.id);
     assert.equal((await api.projects.list()).length, before + 1);
     const [draft] = await api.workflows.versions(created.id);
-    assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), (await api.projects.statuses(created.id)).map((s) => s.id));
+    const columns = [...await api.projects.statuses(created.id), ...await api.projects.statuses(created.id, "story")];
+    assert.deepEqual(draft.document.states.map((s) => s.connectorStatus), columns.map((s) => s.id));
   });
 
   test(`${name}: the wake texts are global, a variable that does not exist is refused, and no wake is logged until a client reports one`, options, async () => {

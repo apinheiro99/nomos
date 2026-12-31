@@ -118,7 +118,7 @@ export function taigaProjectSource(client: (agent?: string, verify?: boolean) =>
     },
     async list(): Promise<ConnectorProject[]> {
       const rows = await mine(await client());
-      return Promise.all(rows.map(async (p) => ({ id: String(p.id), name: p.name, statuses: await statuses(p.id, "task") })));
+      return Promise.all(rows.map(async (p) => ({ id: String(p.id), name: p.name, statuses: await statuses(p.id, "task"), storyStatuses: await statuses(p.id, "story") })));
     },
   };
 }

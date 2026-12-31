@@ -25,7 +25,12 @@ test("projects API: import, list, get, idempotency and conflicts", needsDatabase
   };
   try {
     assert.deepEqual((await get("/projects")).body, []);
-    assert.deepEqual((await get("/connector-projects")).body.map((p: { id: string }) => p.id), ["1", "2"]);
+    const listed = (await get("/connector-projects")).body;
+    assert.deepEqual(listed.map((p: { id: string }) => p.id), ["1", "2"]);
+    const tasks = [{ id: "11", name: "To Do", closed: false }, { id: "12", name: "Done", closed: true }];
+    const stories = [{ id: "21", name: "New", closed: false }, { id: "22", name: "Ready", closed: true }];
+    assert.deepEqual([listed[0].statuses, listed[0].storyStatuses], [tasks, stories]);
+    assert.deepEqual(listed[1].storyStatuses, [{ id: "31", name: "Draft", closed: false }, { id: "32", name: "Shipped", closed: true }]);
 
     // The same request twice at once is still one project.
     const [a, b] = await Promise.all([create(website, "key-1"), create(website, "key-1")]);
@@ -33,6 +38,8 @@ test("projects API: import, list, get, idempotency and conflicts", needsDatabase
     assert.deepEqual(a.body, b.body);
     assert.deepEqual((await get(`/projects/${a.body.id}/statuses`)).body, [{ id: "11", name: "To Do", closed: false }, { id: "12", name: "Done", closed: true }]);
     assert.deepEqual((await get("/projects")).body, [a.body]);
+    const states = (await get(`/projects/${a.body.id}/workflow-versions`)).body[0].document.states as { itemType: string; name: string; connectorStatus: string }[];
+    assert.deepEqual(states.map((s) => [s.itemType, s.connectorStatus, s.name]), [["task", "11", "To Do"], ["task", "12", "Done"], ["story", "21", "New"], ["story", "22", "Ready"]]);
     assert.deepEqual((await get(`/projects/${a.body.id}`)).body, a.body);
     assert.deepEqual((await get("/connector-projects")).body.map((p: { id: string }) => p.id), ["2"]);
 
@@ -114,7 +121,7 @@ test("MCP tools answer the same as the use cases, conflicts included", needsData
   const edited = await call("nomos_update_project", { project_id: created.id, actor: "Product Owner", name: "Site", connector_project: created.connectorProject });
   assert.deepEqual([edited.isError, edited.body.code, (await useCases.projects.get(created.id)).name], [true, "not-an-agent", created.name]);
   const draft = (await call("nomos_get_workflow", { project_id: created.id })).body;
-  assert.deepEqual(draft.document.states.map((s: { name: string; initial: boolean; terminal: boolean; connectorStatus: string }) => [s.name, s.initial, s.terminal, s.connectorStatus]), [["To Do", true, false, "11"], ["Done", false, true, "12"]]);
+  assert.deepEqual(draft.document.states.map((s: { name: string; initial: boolean; terminal: boolean; connectorStatus: string }) => [s.name, s.initial, s.terminal, s.connectorStatus]), [["To Do", true, false, "11"], ["Done", false, true, "12"], ["New", true, false, "21"], ["Ready", false, true, "22"]]);
   // Drafts are of the administrators; the author is who asked.
   const people = await useCases.actors.get(created.id);
   await useCases.actors.save(created.id, { actors: [...people.actors, { id: "gpt", name: "GPT", kind: "agent", account: "gpt", permissions: ["read", "execute", "administrator"] }], defaults: people.defaults }, people.revision, "test");
