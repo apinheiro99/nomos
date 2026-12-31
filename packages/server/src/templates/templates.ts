@@ -211,8 +211,11 @@ export function createTemplates(pool: pg.Pool) {
     },
     async setStartsRound(id: string, input: unknown): Promise<TemplateLibrary> {
       const { startsRound } = parseInput(z.object({ startsRound: z.boolean() }), input, "template");
-      if (!(await library()).versions.some((v) => v.id === id)) throw unknown();
-      await pool.query("INSERT INTO template_rounds VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET starts_round = $2", [id, startsRound]);
+      await locked(async (client) => {
+        // Read under the lock: a template deleted meanwhile is not stored.
+        if ((await client.query("SELECT 1 FROM template_versions WHERE id = $1", [id])).rowCount === 0) throw unknown();
+        await client.query("INSERT INTO template_rounds VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET starts_round = $2", [id, startsRound]);
+      });
       return library();
     },
     async setCards(input: unknown): Promise<TemplateLibrary> {

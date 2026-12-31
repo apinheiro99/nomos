@@ -692,3 +692,32 @@ test("#260: a template deleted while it is being made the default is refused, no
   }
   assert.equal((await pool.query("SELECT 1 FROM card_templates WHERE template_id = $1", [id])).rowCount, 0);
 }));
+
+test("#261: a template deleted while its round-start setting is changed is refused, not stored", needsDatabase, () => withDatabase(async (pool) => {
+  const { use } = await setup(pool);
+  const { id } = await use.templates.create({ type: "description", name: "Going away" });
+  // Another writer holds the library's lock and has deleted the template, not yet committed.
+  const other = await pool.connect();
+  try {
+    await other.query("BEGIN");
+    await other.query("SELECT pg_advisory_xact_lock(hashtext('template-library'))");
+    await other.query("DELETE FROM template_versions WHERE id = $1", [id]);
+    await other.query("DELETE FROM template_rounds WHERE id = $1", [id]);
+    let settled = false;
+    const refused = assert.rejects(use.templates.setStartsRound(id, { startsRound: true }).finally(() => { settled = true; }), { code: "template-not-found" });
+    refused.catch(() => {}); // reported by the await below
+    const deadline = Date.now() + 10_000;
+    let waiting = false;
+    while (!waiting && !settled && Date.now() < deadline) {
+      waiting = (await pool.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rowCount !== 0;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(waiting, "setStartsRound never waited for the template-library lock");
+    await other.query("COMMIT");
+    await refused;
+  } finally {
+    await other.query("ROLLBACK"); // a failure before COMMIT must not leave the lock held
+    other.release();
+  }
+  assert.equal((await pool.query("SELECT 1 FROM template_rounds WHERE id = $1", [id])).rowCount, 0);
+}));
