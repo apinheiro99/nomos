@@ -93,7 +93,7 @@ export function registerMembershipTools(
       project_id: z.number().describe("Project ID"),
       bulk_memberships: z
         .array(
-          z.object({
+          z.strictObject({
             role_id: z.number().describe("Role ID"),
             username: z.string().describe("Username or email"),
           }),
