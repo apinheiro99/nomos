@@ -3,7 +3,7 @@ import type pg from "pg";
 import { createAgentLogins } from "./agents/logins.js";
 import { createConnectorSettings, sealConnectorLogins } from "./connectors/settings.js";
 import { createTaigaConnector } from "./connectors/taiga/connector.js";
-import { followSprintOrders } from "./connectors/taiga/kanban-sync.js";
+import { followKanbanOrders } from "./connectors/taiga/order-sync.js";
 import { taigaProjectSource } from "./connectors/taiga/projects.js";
 import { Problem } from "./problem.js";
 import { refusingClient, taigaSession } from "./connectors/taiga/session.js";
@@ -36,15 +36,15 @@ export async function composeNomos(databaseUrl: string | undefined): Promise<Nom
   const mcpServer = async (caller?: string, agent?: string) => createNomosServer((await connected()) ? [createTaigaConnector(await clientOf(agent), await useCases.templates.cardContracts(), (project) => useCases.templates.connectorContracts("taiga", String(project)))] : [], useCases, caller, agent);
   // Taiga sends nothing when a card is only dragged: the Kanban of each project is brought to its Sprint order every minute.
   let following = false;
-  const followSprints = async () => {
+  const followKanban = async () => {
     if (following || !(await connected())) return;
     following = true;
     try {
-      await followSprintOrders(await taiga(), await useCases.projects.list(), (message) => process.stderr.write(message));
+      await followKanbanOrders(await taiga(), await useCases.projects.list(), (message) => process.stderr.write(message));
     } finally {
       following = false;
     }
   };
-  setInterval(() => void followSprints().catch((e: Error) => process.stderr.write(`nomos kanban order: ${e.message}\n`)), 60_000).unref();
+  setInterval(() => void followKanban().catch((e: Error) => process.stderr.write(`nomos sprint order: ${e.message}\n`)), 60_000).unref();
   return { mcpServer, pool, useCases };
 }

@@ -68,7 +68,6 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
         .record(z.string(), z.number())
         .optional()
         .describe("Points per role {role_id: points}"),
-      sprint_order: z.number().optional(),
       status: z.number().optional().describe("Status ID"),
       tags: z.array(z.string()).optional(),
       team_requirement: z.boolean().optional(),
@@ -133,7 +132,6 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       assigned_users: z.array(z.number()).optional(),
       status: z.number().optional(),
       milestone: z.number().optional(),
-      sprint_order: z.number().optional(),
       points: z.record(z.string(), z.number()).optional(),
       tags: z.array(z.string()).optional(),
       is_blocked: z.boolean().optional(),
@@ -264,36 +262,6 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       status_id: z.number().optional(),
     },
     async () => bulkRefused("story", "taiga_userstories_create"),
-  );
-
-  server.tool(
-    "taiga_userstories_bulk_update_sprint_order",
-    "Bulk update sprint order of user stories.",
-    {
-      project_id: z.number().describe("Project ID"),
-      bulk_stories: z
-        .array(z.array(z.number()))
-        .describe("Array of [us_id, order] pairs"),
-    },
-    // This Taiga deployment answers 405 to the bulk endpoint, so reorder one Story at a time
-    // with the accepted PATCH, in the given order, sending only sprint_order and a fresh version.
-    async ({ bulk_stories }) => {
-      const updated: unknown[] = [];
-      for (const [id, sprint_order] of bulk_stories) {
-        const current = (await client.get(`/userstories/${id}`)) as { version: number };
-        updated.push(
-          await client.patch(`/userstories/${id}`, {
-            sprint_order,
-            version: current.version,
-          }),
-        );
-      }
-      return {
-        content: [
-          { type: "text" as const, text: JSON.stringify(updated) },
-        ],
-      };
-    },
   );
 
   server.tool(
