@@ -537,3 +537,23 @@ test("task neighbors outside a Sprint follow the Story page", async () => {
   assert.deepEqual(await neighborRefs(client, "taiga_tasks_get_by_ref", { ref: 231, project: 1 }), [232, 240]);
   await client.close();
 });
+
+async function listedRefs(client, name: string, args: Record<string, unknown>, pick = (data) => data) {
+  const result = await client.callTool({ name, arguments: args });
+  assert.doesNotMatch(result.content[0].text, /taskboard_order|us_order/);
+  return pick(JSON.parse(result.content[0].text)).map((row) => row.ref);
+}
+
+test("the Tasks of a Story in a Sprint follow the Taskboard, not the Story page the Taskboard leaves stale", async () => {
+  const fake = neighborFixture(197);
+  const read = fake.get;
+  // A Story as Taiga answers it: its Tasks nested in creation order, with no position.
+  fake.get = async (path, params) => (path.startsWith("/userstories") ? { id: 9, tasks: [230, 231, 232, 240].map((ref) => ({ id: ref + 1000, ref })) } : read(path, params));
+  const client = await connected(fake);
+  const expected = [240, 232, 231, 230];
+  assert.deepEqual(await listedRefs(client, "taiga_tasks_list", { user_story: 9 }), expected);
+  for (const [name, args] of [["taiga_userstories_get", { id: 9 }], ["taiga_userstories_get_by_ref", { ref: 1, project: 1 }]] as const) {
+    assert.deepEqual(await listedRefs(client, name, args, (story) => story.tasks), expected, name);
+  }
+  await client.close();
+});

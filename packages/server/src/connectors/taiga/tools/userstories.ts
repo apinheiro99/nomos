@@ -5,6 +5,7 @@ import { TaigaClient } from "../client.js";
 import { badDescription, bulkRefused, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
 import { listPage, pageArg, screenPage } from "./pagination.js";
+import { withScreenTasks } from "../screen.js";
 
 export function registerUserStoryTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts) {
   const sections = contracts.story === undefined ? descriptionContract("story") : contracts.story;
@@ -95,7 +96,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       });
       return {
         content: [
-          { type: "text" as const, text: JSON.stringify(data) },
+          { type: "text" as const, text: JSON.stringify(await withScreenTasks(client, data)) },
         ],
       };
     },
@@ -115,7 +116,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       );
       return {
         content: [
-          { type: "text" as const, text: JSON.stringify(data) },
+          { type: "text" as const, text: JSON.stringify(await withScreenTasks(client, data)) },
         ],
       };
     },

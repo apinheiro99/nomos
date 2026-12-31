@@ -10,6 +10,7 @@ export type Row = { id: number; [k: string]: unknown };
 export type Screen =
   | { taskboard: number } // Sprint ID. A cell (same Story and status): taskboard_order, then us_order
   | { storyPage: number } // Story ID: its Task list
+  | { story: number } // Story ID: its Tasks where the person arranges them, the Taskboard in a Sprint, else the Story page
   | { sprint: number }
   | { backlog: number } // Project ID
   | { kanban: { project: number; status: number } }
@@ -32,6 +33,11 @@ export async function readScreen(client: TaigaClient, screen: Screen, filters: R
     (await client.getKeeping(HIDDEN_ORDER_KEYS, path, { ...filters, ...params, order_by: field })) as Row[];
   if ("taskboard" in screen) return (await read("/tasks", "us_order", { milestone: screen.taskboard })).sort(by("taskboard_order"));
   if ("storyPage" in screen) return (await read("/tasks", "us_order", { user_story: screen.storyPage })).sort(by("us_order"));
+  if ("story" in screen) {
+    // Dragging on the Taskboard leaves the Story page position behind, so a Sprint Story is read by the Taskboard one.
+    const rows = await read("/tasks", "us_order", { user_story: screen.story });
+    return rows.sort(by(rows.some((row) => row.milestone) ? "taskboard_order" : "us_order"));
+  }
   if ("sprint" in screen) return inSprintOrder(await read("/userstories", "sprint_order", { milestone: screen.sprint }));
   if ("backlog" in screen) return (await read("/userstories", "backlog_order", { project: screen.backlog, milestone__isnull: true })).sort(by("backlog_order"));
   if ("kanban" in screen) return (await read("/userstories", "kanban_order", screen.kanban)).sort(by("kanban_order"));
@@ -52,4 +58,12 @@ export async function withScreenNeighbors(client: TaigaClient, data: unknown) {
   const at = rows.findIndex((row) => row.id === task.id);
   const card = (row?: Row) => (row ? { id: row.id, ref: row.ref, subject: row.subject } : null);
   return { ...task, neighbors: { previous: card(rows[at - 1]), next: card(at < 0 ? undefined : rows[at + 1]) } };
+}
+
+/** A Story response with the Tasks it nests in the order of `story`; Taiga nests them by creation and without positions. */
+export async function withScreenTasks(client: TaigaClient, data: unknown) {
+  const story = data as Row & { tasks?: Row[] };
+  if (!story.tasks?.length) return story;
+  const order = (await readScreen(client, { story: story.id })).map((row) => row.id);
+  return { ...story, tasks: [...story.tasks].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) };
 }
