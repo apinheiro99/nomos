@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
-import { followSprintOrder, writeKanbanOrder } from "../kanban-sync.js";
+import { followKanbanOrder, wouldMoveATask, writeKanbanOrder, writeSprintOrder } from "../order-sync.js";
 import { inPlace, readScreen, type Row, type Screen } from "../screen.js";
 
 const asResult = (body: unknown, isError = false) => ({
@@ -34,20 +34,9 @@ function plan(items: Row[], id: number, a: { direction?: string; before_id?: num
 }
 
 export function registerMoveTools(server: McpServer, client: TaigaClient) {
-  const tasksOf = async (project: number) => (await client.getAll("/tasks", { project })) as { user_story: number | null; milestone: number | null }[];
-  // The backlog and Sprint writes also set the Sprint of the Stories' Tasks: a Task that is elsewhere would be moved by them.
-  const wouldMoveATask = async (project: number, stories: Row[], milestone: number | null) => {
-    const moved = new Set(ids(stories));
-    return (await tasksOf(project)).some((t) => t.user_story !== null && moved.has(t.user_story) && t.milestone !== milestone);
-  };
-
-  const writeSprintOrder = async (project: number, milestone: number, stories: Row[]) => {
-    await client.post("/userstories/bulk_update_milestone", { project_id: project, milestone_id: milestone, bulk_stories: stories.map((s, i) => ({ us_id: s.id, order: i + 1 })) });
-  };
-
   server.tool(
     "taiga_move",
-    "Move a Task or Story by intent (direction up/down, or before_id/after_id) in the order the screen shows; raw positions are never used. kind task = its Taskboard cell (same Story and status; container_id = Sprint), and the Story page Task list follows; story_in_sprint (container_id = Sprint); story_in_backlog (container_id = Project); story_in_kanban (container_id = the Story's status, within its swimlane; the Kanban follows the Sprint, so Stories of one Sprint move there too); story_in_epic (container_id = Epic); sprint = the list of Sprints, which cannot be reordered. Re-reads after writing and returns the verified order; boundary and in-place moves write nothing.",
+    "Move a Task or Story by intent (direction up/down, or before_id/after_id) in the order the screen shows; raw positions are never used. kind task = its Taskboard cell (same Story and status; container_id = Sprint), and the Story page Task list follows; story_in_sprint (container_id = Sprint); story_in_backlog (container_id = Project); story_in_kanban (container_id = the Story's status, within its swimlane; the Sprint follows the Kanban, so Stories of one Sprint move there too); story_in_epic (container_id = Epic); sprint = the list of Sprints, which cannot be reordered. Re-reads after writing and returns the verified order; boundary and in-place moves write nothing.",
     {
       kind: z.enum(["task", "story_in_sprint", "story_in_backlog", "story_in_kanban", "story_in_epic", "sprint"]),
       id: z.number().describe("ID of the item to move (Task, Story or Sprint ID)"),
@@ -120,35 +109,24 @@ export function registerMoveTools(server: McpServer, client: TaigaClient) {
         return move(
           async () => (await column()).filter((s) => s.swimlane === story.swimlane),
           async (seq) => {
-            // The Kanban follows the Sprint, so what is asked among Stories of one Sprint is written there too, or it would be undone.
-            const sprints = new Map<number, Row[]>();
-            for (const s of seq) if (s.milestone) sprints.set(s.milestone as number, [...(sprints.get(s.milestone as number) ?? []), s]);
-            const open = (await client.getAll("/milestones", { project: story.project, closed: false })) as { id: number; estimated_start: string }[];
-            const asked = seq.flatMap((s) => open.find((m) => m.id === s.milestone) ?? []);
-            if (asked.some((m, i) => i > 0 && (m.estimated_start.localeCompare(asked[i - 1].estimated_start) || m.id - asked[i - 1].id) < 0)) return "kanban_follows_sprint_dates";
-            const own = story.milestone === null ? undefined : sprints.get(story.milestone);
-            if (own && open.some((m) => m.id === story.milestone)) {
-              const shown = await readScreen(client, { sprint: story.milestone! });
-              const wanted = inPlace(shown, own);
-              if (ids(wanted).join() !== ids(shown).join()) {
-                if (await wouldMoveATask(story.project, wanted, story.milestone!)) return "would_change_a_task_sprint";
-                await writeSprintOrder(story.project, story.milestone!, wanted);
-              }
-            }
             await writeKanbanOrder(client, story.project, container_id, story.swimlane, seq);
+            if (story.milestone !== null) await followKanbanOrder(client, story.project);
           },
         );
       }
       if (kind === "story_in_backlog") {
         return move(on({ backlog: container_id }), async (seq) => {
-          if (await wouldMoveATask(container_id, seq, null)) return "would_change_a_task_sprint";
+          if (await wouldMoveATask(client, container_id, seq, null)) return "would_change_a_task_sprint";
           await client.post("/userstories/bulk_update_backlog_order", { project_id: container_id, bulk_userstories: ids(seq) });
         });
       }
       return move(on({ sprint: container_id }), async (seq) => {
-        if (await wouldMoveATask(story.project, seq, container_id)) return "would_change_a_task_sprint";
-        await writeSprintOrder(story.project, container_id, seq);
-        await followSprintOrder(client, story.project);
+        if (await wouldMoveATask(client, story.project, seq, container_id)) return "would_change_a_task_sprint";
+        // The Sprint follows the Kanban, so the Story's column is written first, or what is asked here would be undone.
+        const column = (await readScreen(client, { kanban: { project: story.project, status: story.status } })).filter((s) => s.swimlane === story.swimlane);
+        const wanted = inPlace(column, seq.filter((s) => s.status === story.status && s.swimlane === story.swimlane));
+        if (ids(wanted).join() !== ids(column).join()) await writeKanbanOrder(client, story.project, story.status, story.swimlane, wanted);
+        await writeSprintOrder(client, story.project, container_id, seq);
       });
     },
   );

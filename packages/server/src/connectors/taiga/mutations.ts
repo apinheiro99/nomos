@@ -29,7 +29,7 @@ const UNGOVERNED: Record<string, string> = {
   ...Object.fromEntries(["epic", "userstory", "task", "issue"].map((kind) => [`taiga_${kind}_custom_attributes`, "create update delete values_update"])),
   ...Object.fromEntries(["issue", "wiki"].map((kind) => [`taiga_${kind}_comment`, "create delete"])),
   taiga_epics: `delete related_userstories_update_order related_userstories_add related_userstories_remove ${VOTE} ${FOLLOW}`,
-  taiga_userstories: `delete bulk_update_sprint_order ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
+  taiga_userstories: `delete ${VOTE} ${FOLLOW}`, taiga_userstory: "move_to_backlog",
   taiga_issues: `delete promote_to_userstory ${VOTE} ${FOLLOW}`, taiga_issue: "move_to_backlog",
   // UUIDs are custom attributes: they move nothing.
   taiga_uuid: "initialize_project backfill",
