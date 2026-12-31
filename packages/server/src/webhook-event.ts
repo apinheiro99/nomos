@@ -4,7 +4,7 @@ import { z } from "zod";
 
 const envelope = z.object({
   action: z.enum(["create", "change", "delete"]),
-  type: z.enum(["task", "userstory"]),
+  type: z.enum(["task", "userstory", "epic", "issue"]),
   date: z.string(),
   by: z.object({ id: z.number(), username: z.string() }),
   data: z.object({ id: z.number(), ref: z.number(), project: z.object({ id: z.number() }), status: z.object({ name: z.string() }) }),
@@ -19,7 +19,7 @@ export type Meaning =
   | { kind: "status-moved" | "assigned"; from: string | null; to: string | null };
 
 export type WebhookEvent = {
-  entity: "task" | "userstory";
+  entity: "task" | "userstory" | "epic" | "issue";
   action: "create" | "change" | "delete";
   project: number;
   item: number;

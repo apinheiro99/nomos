@@ -36,7 +36,7 @@ test("19-20/12: given All Tasks closed, then it names who moves the Story, or no
   assert.equal(params.safeParse({ mover: "gpt" }).success, true);
   assert.equal(params.safeParse({ mover: "" }).success, false);
   const named = (mover: string): WorkflowDocument => ({ ...DEFAULT_WORKFLOW, transitions: DEFAULT_WORKFLOW.transitions.map((t) => ({ ...t, guards: t.guards.map((g) => (g.pill === "tasks-closed" ? { ...g, params: { mover } } : g)) })) });
-  const codes = (doc: WorkflowDocument) => validateWorkflow(doc, { capabilities: ["work_item.read", "work_item.comment", "work_item.assign", "work_item.block"], actors: directory.actors.map((a) => a.id) }).map((p) => p.code);
+  const codes = (doc: WorkflowDocument) => validateWorkflow(doc, { capabilities: ["work_item.read", "work_item.comment", "work_item.assign", "work_item.block"], statuses: {}, actors: directory.actors.map((a) => a.id) }).map((p) => p.code);
   assert.equal(codes(named("gpt")).includes("actor-unknown"), false);
   assert.equal(codes(named("gone")).includes("actor-unknown"), true);
   assert.equal(codes(DEFAULT_WORKFLOW).includes("pill-params"), false);

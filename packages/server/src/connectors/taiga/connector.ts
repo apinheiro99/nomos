@@ -1,7 +1,7 @@
 import type { NomosConnector } from "../connector.js";
 import type { TaigaClient } from "./client.js";
 import { TAIGA_READS, taigaMutations } from "./mutations.js";
-import type { CardContracts } from "./tools/description.js";
+import type { CardContracts, ProjectContracts } from "./tools/description.js";
 import { registerSearchTools } from "./tools/search.js";
 import { registerResolverTools } from "./tools/resolver.js";
 import { registerUserTools } from "./tools/users.js";
@@ -22,7 +22,7 @@ import { registerHistoryTools } from "./tools/history.js";
 import { registerMoveTools } from "./tools/move.js";
 import { registerMilestoneTools } from "./tools/milestones.js";
 
-export function createTaigaConnector(client: TaigaClient, contracts: CardContracts = {}): NomosConnector {
+export function createTaigaConnector(client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts): NomosConnector {
   return {
     id: "taiga",
     mutates: taigaMutations(client),
@@ -40,10 +40,10 @@ export function createTaigaConnector(client: TaigaClient, contracts: CardContrac
       registerExportImportTools(server, client);
       registerCustomAttributeTools(server, client);
       registerProjectTools(server, client);
-      registerEpicTools(server, client, contracts);
-      registerUserStoryTools(server, client, contracts);
-      registerTaskTools(server, client, contracts);
-      registerIssueTools(server, client, contracts);
+      registerEpicTools(server, client, contracts, projectContracts);
+      registerUserStoryTools(server, client, contracts, projectContracts);
+      registerTaskTools(server, client, contracts, projectContracts);
+      registerIssueTools(server, client, contracts, projectContracts);
       registerHistoryTools(server, client);
       registerMoveTools(server, client);
       registerMilestoneTools(server, client);

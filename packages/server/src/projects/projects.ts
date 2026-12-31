@@ -1,7 +1,7 @@
 import type pg from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { NewProject, Project, emptyDirectory, firstWorkflow, bindStates, templateDirectory, withStoryFlow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
+import { GovernedItem, NewProject, Project, ProjectEdit, emptyDirectory, firstWorkflow, bindStates, templateDirectory, withStoryFlow, type ConnectorLogin, type ConnectorProject, type ConnectorStatus, type ItemStatuses, type ProjectTemplate, type WorkflowDocument, type WorkflowState, type ActorDirectory } from "@nomos/shared";
 import { recordEvent } from "../audit/audit.js";
 import { ProjectLockBusyError, inTransaction, withProjectLock, withTransaction } from "../db/project-lock.js";
 import { Problem, idempotencyKeyRequired, parseInput, projectNotFound } from "../problem.js";
@@ -28,8 +28,8 @@ export type ConnectorTask = { id: string; ref: number; subject: string; status: 
   /** Sprint and Story of the Task in the Connector, null when it has none. */ sprint: string | null; story: string | null;
   /** Position on the board (taskboard_order): smaller is nearer the top. The Connector owns it, NOMOS never stores it. */ order: number };
 
-/** A Story as the Connector has it now: what NOMOS reads of it to govern it. `version` goes back with the write, like a Task's. */
-export type ConnectorStory = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number };
+/** A Story, Epic or Issue as the Connector has it now: what NOMOS reads of it to govern it. `version` goes back with the write, like a Task's. */
+export type ConnectorItem = { id: string; ref: number; subject: string; status: string; owner: string | null; version: number };
 
 /** What NOMOS needs from a Connector to put one of its projects under governance. */
 export interface ProjectSource {
@@ -39,9 +39,7 @@ export interface ProjectSource {
   readonly capabilities: string[];
   /** Projects the Connector account belongs to, with the statuses they have today. */
   list(): Promise<ConnectorProject[]>;
-  statuses(connectorProject: string): Promise<ConnectorStatus[]>;
-  /** The statuses of the Stories. */
-  storyStatuses(connectorProject: string): Promise<ConnectorStatus[]>;
+  statuses(connectorProject: string, type: GovernedItem): Promise<ConnectorStatus[]>;
   /** A new project of the Connector, already like the template, with the statuses of the States. A project of this name that an earlier try
    * left unfinished, and that is not in `governed`, is finished instead (`resumed`). When it fails it deletes what this call created. */
   create(name: string, template: ProjectTemplate, states: readonly WorkflowState[], governed: ReadonlySet<string>): Promise<ConnectorProject & { resumed?: boolean }>;
@@ -50,14 +48,12 @@ export interface ProjectSource {
   /** Brings an existing project to the template. `remap` says, by list and name, where the cards of a value outside the template go. */
   applyTemplate(connectorProject: string, template: ProjectTemplate, options: { dryRun: boolean; remap?: TemplateRemap }): Promise<TemplateReport>;
   tasks(connectorProject: string): Promise<ConnectorTask[]>;
-  stories(connectorProject: string): Promise<ConnectorStory[]>;
+  items(connectorProject: string, type: Exclude<GovernedItem, "task">): Promise<ConnectorItem[]>;
   plan(connectorProject: string): Promise<ConnectorPlan>;
   /** The description of a Task and its comments, newest first. Read when asked, never stored. */
   taskContext(connectorProject: string, task: ConnectorTask): Promise<{ description: string; comments: string[] }>;
-  /** One write, status, owner, comment and blocked state together. `agent`: id of the NOMOS agent that writes; with its own login saved the Connector records it in its name. A Problem means the login failed before anything was written. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
-  moveTask(connectorProject: string, task: ConnectorTask, change: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string): Promise<void>;
-  /** The same write for a Story, with the same guarantees about what a failure proves. */
-  moveStory(connectorProject: string, story: ConnectorStory, change: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string): Promise<void>;
+  /** One write of a Task, Story, Epic or Issue: status, owner, comment and blocked state together. `agent`: id of the NOMOS agent that writes; with its own login saved the Connector records it in its name. A Problem means the login failed before anything was written. An HTTP refusal carries its `status`; any other failure leaves the result unknown. */
+  move(connectorProject: string, type: GovernedItem, item: ConnectorItem, change: { status: string; owner?: string; comment?: string; isBlocked?: boolean }, agent?: string): Promise<void>;
   /** Rejects when the external system does not accept this login. An HTTP refusal carries its `status`. */
   check(login: ConnectorLogin): Promise<unknown>;
 }
@@ -66,6 +62,10 @@ const SELECT = `SELECT p.id, p.name, p.created_at, b.connector, b.connector_proj
   (SELECT number FROM workflow_versions v WHERE v.project_id = p.id AND v.status = 'active') AS active_version
   FROM projects p JOIN connector_bindings b ON b.project_id = p.id`;
 const UNIQUE_VIOLATION = "23505";
+
+const connectorProjectNotFound = () => new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
+
+const connectorProjectTaken = () => new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
 
 /** The use cases of projects. The API and MCP are two doors to these same functions. */
 export function createProjects(pool: pg.Pool, source: ProjectSource, templates: Templates, account: () => Promise<string | undefined>) {
@@ -84,6 +84,9 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
     }
   };
 
+  const statusesOf = async (connectorProject: string): Promise<ItemStatuses> =>
+    Object.fromEntries(await Promise.all(GovernedItem.options.map(async (type) => [type, await ask(() => source.statuses(connectorProject, type))])));
+
   return {
     list: async (): Promise<Project[]> => (await pool.query(`${SELECT} ORDER BY p.created_at, p.id`)).rows.map(toProject),
 
@@ -93,24 +96,46 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       return toProject(rows[0]);
     },
 
-    /** The statuses the Connector has right now, not the ones of the last import. */
-    async liveStatuses(id: string): Promise<ConnectorStatus[]> {
-      const { connectorProject } = await this.get(id);
-      return ask(() => source.statuses(connectorProject));
+    /** Only the link changes: no template is applied and no card is moved. States without a column there show as drift. */
+    async update(id: string, input: unknown, author: string): Promise<Project> {
+      const { name, connectorProject } = parseInput(ProjectEdit, input, "project");
+      const current = await this.get(id);
+      const relinked = connectorProject !== current.connectorProject;
+      if (name === current.name && !relinked) return current;
+      if (relinked && !(await ask(() => source.list())).some((p) => p.id === connectorProject)) throw connectorProjectNotFound();
+      try {
+        await inTransaction(pool, async (client) => {
+          await client.query("UPDATE projects SET name = $2 WHERE id = $1", [current.id, name]);
+          await client.query("UPDATE connector_bindings SET connector_project = $2 WHERE project_id = $1", [current.id, connectorProject]);
+          const detail = [name !== current.name && `Name: ${current.name} → ${name}.`, relinked && `${source.name} project: ${current.connectorProject} → ${connectorProject}.`].filter(Boolean).join(" ");
+          await recordEvent(client, current.id, { actor: author, type: "configuration", summary: `Project ${name} changed`, workflowVersion: null, steps: [{ name: "Project", outcome: "done", detail }] });
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === UNIQUE_VIOLATION) throw connectorProjectTaken();
+        throw error;
+      }
+      return this.get(id);
     },
-    async liveStoryStatuses(id: string): Promise<ConnectorStatus[]> {
+
+    /** The statuses the Connector has right now, not the ones of the last import. */
+    async liveStatuses(id: string, type: GovernedItem = "task"): Promise<ConnectorStatus[]> {
       const { connectorProject } = await this.get(id);
-      return ask(() => source.storyStatuses(connectorProject));
+      return ask(() => source.statuses(connectorProject, type));
+    },
+    /** The same for every type of item at once. */
+    async statusesByType(id: string): Promise<ItemStatuses> {
+      return statusesOf((await this.get(id)).connectorProject);
     },
 
     livePlan: (connectorProject: string): Promise<ConnectorPlan> => ask(() => source.plan(connectorProject)),
     liveTasks: (connectorProject: string): Promise<ConnectorTask[]> => ask(() => source.tasks(connectorProject)),
-    liveStories: (connectorProject: string): Promise<ConnectorStory[]> => ask(() => source.stories(connectorProject)),
+    liveItems: (connectorProject: string, type: Exclude<GovernedItem, "task">): Promise<ConnectorItem[]> => ask(() => source.items(connectorProject, type)),
     taskContext: (connectorProject: string, task: ConnectorTask) => ask(() => source.taskContext(connectorProject, task)),
 
-    /** Connector projects that are not under NOMOS yet. */
-    async available(): Promise<ConnectorProject[]> {
+    /** Connector projects that are not under NOMOS yet; `all` also names the ones in use. */
+    async available(includeTaken = false): Promise<ConnectorProject[]> {
       const all = await ask(() => source.list());
+      if (includeTaken) return all;
       const { rows } = await pool.query<{ id: string }>("SELECT connector_project AS id FROM connector_bindings WHERE connector = $1", [source.connector]);
       const taken = new Set(rows.map((r) => r.id));
       return all.filter((p) => !taken.has(p.id));
@@ -158,8 +183,8 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       if (repeated) return repeated;
       if (start === "template") return createFromTemplate(name, idempotencyKey, author);
       const found = (await ask(() => source.list())).find((p) => p.id === connectorProject);
-      if (!found) throw new Problem(404, "connector-project-not-found", "Connector project not found", "It no longer exists in the Connector. Choose another one.");
-      return register(name, idempotencyKey, author, found, firstWorkflow(start, found.statuses, randomUUID, found.storyStatuses), emptyDirectory());
+      if (!found) throw connectorProjectNotFound();
+      return register(name, idempotencyKey, author, found, firstWorkflow(start, { task: found.statuses, story: found.storyStatuses }, randomUUID), emptyDirectory());
     },
   };
 
@@ -173,7 +198,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
         const document = withStoryFlow(await defaultDocument(pool));
         const { rows } = await pool.query<{ id: string }>("SELECT connector_project AS id FROM connector_bindings WHERE connector = $1", [source.connector]);
         const created = await ask(() => source.create(name, template, document.states, new Set(rows.map((r) => r.id))));
-        const project = await register(name, key, author, created, bindStates(document, created.statuses, created.storyStatuses), templateDirectory(template, (await account()) ?? "owner"), created.resumed);
+        const project = await register(name, key, author, created, bindStates(document, await statusesOf(created.id)), templateDirectory(template, (await account()) ?? "owner"), created.resumed);
         // The project exists on both sides: failing to clear the mark changes nothing, a governed project is never resumed.
         await source.created(created.id, name).catch((e: Error) => process.stderr.write(`nomos projects: project ${created.id} still says it is being created: ${e.message}\n`));
         return project;
@@ -200,7 +225,7 @@ export function createProjects(pool: pg.Pool, source: ProjectSource, templates: 
       // Either the same request arrived twice at once, or someone else took the Connector project first.
       const winner = await byKey(key);
       if (winner) return winner;
-      throw new Problem(409, "connector-project-taken", "Already under NOMOS", "Another NOMOS project already uses this Connector project. Choose another one.");
+      throw connectorProjectTaken();
     }
   }
 }

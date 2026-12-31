@@ -23,8 +23,8 @@ export function createUseCases(pool: pg.Pool, source: ProjectSource, settings: C
   const projects = createProjects(pool, source, templates, async () => (await settings.read())?.username);
   const actors = createActors(pool);
   const workflows = createWorkflows(pool, async (id) => {
-    const [statuses, storyStatuses] = [await projects.liveStatuses(id), await projects.liveStoryStatuses(id)];
-    return { context: validationContext((await projects.get(id)).capabilities, statuses, storyStatuses, await actors.get(id)), statuses, storyStatuses };
+    const statuses = await projects.statusesByType(id);
+    return { context: validationContext((await projects.get(id)).capabilities, statuses, await actors.get(id)), statuses };
   });
   const notifications = createNotifications(pool);
   return { admit: createAdmission(pool, workflows, actors), projects, templates, retention, workflows, actors, notifications, agents: createAgents(pool, logins, source, settings, actors), simulate: createSimulation(workflows, actors), activations: createActivations(pool, { projects, workflows, actors }), executions: createExecutions(pool, source, { projects, workflows, actors, notifications, templates }), audit: createAudit(pool), system: createSystem(pool, source, settings) };

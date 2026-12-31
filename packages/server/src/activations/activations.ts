@@ -15,12 +15,12 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
   const read = async (projectId: string, number: number) => {
     const version = await workflows.get(projectId, number);
     const active = (await workflows.versions(projectId)).find((v) => v.status === "active");
-    return { version, active, statuses: await projects.liveStatuses(projectId), storyStatuses: await projects.liveStoryStatuses(projectId) };
+    return { version, active, statuses: await projects.statusesByType(projectId) };
   };
   return {
     async plan(projectId: string, number: number): Promise<ActivationPlan> {
-      const { version, active, statuses, storyStatuses } = await read(projectId, number);
-      return planActivation(version, active, statuses, storyStatuses);
+      const { version, active, statuses } = await read(projectId, number);
+      return planActivation(version, active, statuses);
     },
 
     async activate(projectId: string, number: number, revision: number, key: string | undefined, author: string): Promise<WorkflowVersion> {
@@ -30,8 +30,8 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
       const done = await repeated();
       if (done !== undefined) return workflows.get(projectId, done);
 
-      const { statuses, storyStatuses } = await read(projectId, number);
-      const context = validationContext(project.capabilities, statuses, storyStatuses, await actors.get(projectId));
+      const { statuses } = await read(projectId, number);
+      const context = validationContext(project.capabilities, statuses, await actors.get(projectId));
       let activated = number;
       await inTransaction(pool, async (client) => {
         await client.query("SELECT 1 FROM projects WHERE id = $1 FOR UPDATE", [project.id]);
@@ -45,7 +45,7 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
         if (version.revision !== revision) throw revisionConflict(version.revision);
         const invalid = workflowInvalid(version.document, context);
         if (invalid) throw invalid;
-        const { connectorWrites, replaces } = planActivation(version, active, statuses, storyStatuses);
+        const { connectorWrites, replaces } = planActivation(version, active, statuses);
         const unwritable = connectorUnwritable(connectorWrites);
         if (unwritable) throw unwritable;
         await client.query("UPDATE workflow_versions SET status = 'archived' WHERE project_id = $1 AND status = 'active'", [project.id]);
@@ -64,8 +64,8 @@ export function createActivations(pool: pg.Pool, { projects, workflows, actors }
     async drift(projectId: string): Promise<Drift | null> {
       const active = (await workflows.versions(projectId)).find((v) => v.status === "active");
       if (!active) return null;
-      const [tasks, stories] = [await projects.liveStatuses(projectId), await projects.liveStoryStatuses(projectId)];
-      const differences = goneStates(active.document, tasks, stories).map((s) => `The column linked to ${s.name} no longer exists in the Connector.`);
+      const statuses = await projects.statusesByType(projectId);
+      const differences = goneStates(active.document, statuses).map((s) => `The column linked to ${s.name} no longer exists in the Connector.`);
       return differences.length > 0 ? { detectedAt: new Date().toISOString(), differences } : null;
     },
   };

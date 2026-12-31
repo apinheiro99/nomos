@@ -7,7 +7,7 @@ const edge = (from: string, to: string, patch: Partial<Transition> = {}): Transi
 const pill = (id: string, params: Record<string, string> = {}, version = 1): PillUse => ({ id, pill: id, version, params });
 const doc = (states: WorkflowState[], transitions: Transition[] = []): WorkflowDocument => ({ ...emptyWorkflow(), states, transitions });
 
-const context = { capabilities: ["work_item.read", "work_item.assign"], statuses: ["new", "closed"], actors: ["x"] };
+const context = { capabilities: ["work_item.read", "work_item.assign"], statuses: { task: ["new", "closed"] }, actors: ["x"] };
 const codes = (d: WorkflowDocument, c = context) => validateWorkflow(d, c).map((p) => p.code);
 
 const good = doc([state("a", { initial: true, connectorStatus: "new" }), state("b", { terminal: true })], [edge("a", "b", { guards: [], effects: [pill("assign-actor", { actor: "x" })] })]);
@@ -102,7 +102,7 @@ test("the diff describes behavior and ignores positions", () => {
 test("Stories have States of their own: each list is checked alone, and a Transition never joins the two", () => {
   const story = (id: string, patch: Partial<WorkflowState> = {}) => state(id, { itemType: "story", ...patch });
   const both = doc([state("a", { initial: true }), state("b", { terminal: true }), story("a-story", { name: "a", initial: true, connectorStatus: "s1" }), story("done", { terminal: true, connectorStatus: "s2" })], [edge("a", "b"), edge("a-story", "done")]);
-  const withStories = { ...context, storyStatuses: ["s1", "s2"] };
+  const withStories = { ...context, statuses: { ...context.statuses, story: ["s1", "s2"] } };
   assert.deepEqual(codes(both, withStories), []);
   assert.ok(codes(both, context).includes("mapping-missing"));
   assert.ok(codes(doc([...both.states, story("second", { initial: true })], both.transitions), withStories).includes("initial-duplicate"));

@@ -28,7 +28,7 @@ export function ActivationDialog({ project, version, label, onClose, onActivated
   const activate = useMutation({
     mutationFn: (p: { version: number; revision: number }) => api.activations.activate(project.id, p, key),
     onSuccess: async () => {
-      await Promise.all([keys.projects, keys.versions(project.id), keys.drift(project.id), keys.statuses(project.id), keys.storyStatuses(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      await Promise.all([keys.projects, keys.versions(project.id), keys.drift(project.id), keys.statuses(project.id), keys.audit(project.id)].map((queryKey) => queries.invalidateQueries({ queryKey })));
       onClose();
       onActivated?.();
     },

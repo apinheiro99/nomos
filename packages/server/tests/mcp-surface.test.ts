@@ -5,10 +5,10 @@ import { needsDatabase, withDatabase } from "./support/pg.ts";
 import { caller, setup } from "./support/mcp.ts";
 
 const GLOBAL_READS = ["nomos_list_connector_projects", "nomos_get_system_status", "nomos_list_agents", "nomos_list_templates", "nomos_get_template_usage", "nomos_get_retention", "nomos_get_project_template", "nomos_get_default_workflow", "nomos_get_notification_settings", "nomos_list_wakes"];
-const PROJECT_READS: [string, object][] = [["nomos_list_workflow_versions", {}], ["nomos_get_activation_plan", { version: 1 }], ["nomos_list_story_statuses", {}], ["nomos_get_drift", {}], ["nomos_list_audit_events", {}]];
+const PROJECT_READS: [string, object][] = [["nomos_list_workflow_versions", {}], ["nomos_get_activation_plan", { version: 1 }], ["nomos_list_story_statuses", {}], ["nomos_list_epic_statuses", {}], ["nomos_list_issue_statuses", {}], ["nomos_get_drift", {}], ["nomos_list_audit_events", {}]];
 const GLOBAL_WRITES: [string, object][] = [
   ["nomos_create_template", { type: "artifact" }], ["nomos_revise_template", { id: "x", base_version: "1.0.0" }], ["nomos_rename_template", { id: "x", name: "n", from: "m" }], ["nomos_set_template_starts_round", { id: "x", starts_round: true }],
-  ["nomos_delete_template", { id: "x" }], ["nomos_set_card_templates", { cards: { epic: null, story: null, task: null, issue: null } }], ["nomos_save_project_template", { revision: 1, template: DEFAULT_TEMPLATE }],
+  ["nomos_delete_template", { id: "x" }], ["nomos_set_card_templates", { cards: { epic: null, story: null, task: null, issue: null } }], ["nomos_set_project_card_template", { project_id: "x", type: "task", template: null }], ["nomos_save_project_template", { revision: 1, template: DEFAULT_TEMPLATE }],
   ["nomos_set_retention", { days: 7 }], ["nomos_restore_deleted_item", { key: "x" }], ["nomos_clear_default_workflow", {}], ["nomos_save_notification_settings", { settings: { text: "a", assignedText: "b", textWait: 1, assignedEvery: 1 } }], ["nomos_send_test_wake", { agent_id: "x" }],
 ];
 
@@ -49,6 +49,7 @@ test("only an agent that administers some project changes a global setting", nee
   const { items } = (await claude("nomos_get_retention")).body;
   assert.equal((await claude("nomos_restore_deleted_item", { key: items[0].key })).failed, false);
   assert.equal((await claude("nomos_set_card_templates", { cards: (await use.templates.library()).cards })).failed, false);
+  assert.equal((await claude("nomos_set_project_card_template", { project_id: (await use.projects.list())[0].id, type: "task", template: null })).failed, false);
   assert.equal((await claude("nomos_clear_default_workflow")).body, null);
   assert.equal((await claude("nomos_send_test_wake", { agent_id: "x" })).body.code, "notifier-not-found");
   // Arguments that do not match the schema never reach the use case.

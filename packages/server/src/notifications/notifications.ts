@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
-import { ASSIGNED_VARIABLES, NotificationSettings, TestWake, WAKE_VARIABLES, type Notification, type Wake } from "@nomos/shared";
+import { ASSIGNED_VARIABLES, NotificationSettings, TestWake, WAKE_VARIABLES, type Notification, type Wake, type GovernedItem } from "@nomos/shared";
 import { Problem, parseInput } from "../problem.js";
 
 const LIMIT = 100;
-type Row = { id: string; project_id: string; event_type: "transition"; item_kind: "task" | "story"; item_ref: number; from_actor: string; to_actor: string; created_at: Date;
+type Row = { id: string; project_id: string; event_type: "transition"; item_kind: GovernedItem; item_ref: number; from_actor: string; to_actor: string; created_at: Date;
   project_name: string | null; item_title: string | null; from_state: string | null; to_state: string | null; moved_by: string | null };
 const read = (row: Row): Notification => ({
   id: row.id, projectId: row.project_id, eventType: row.event_type, itemKind: row.item_kind, itemRef: row.item_ref, fromActor: row.from_actor, toActor: row.to_actor, createdAt: row.created_at.toISOString(),
@@ -70,7 +70,7 @@ export const createNotifications = (pool: pg.Pool) => {
   },
 
   /** One pointer to a Task or Story that moved. Written in the transaction that records the move as done. */
-  async emit(db: Pick<pg.Pool, "query">, projectId: string, { itemKind, itemRef, fromActor, toActor, itemTitle, fromState, toState, movedBy }: { itemKind: "task" | "story"; itemRef: number; fromActor: string; toActor: string; itemTitle?: string; fromState?: string; toState?: string; movedBy?: string }): Promise<void> {
+  async emit(db: Pick<pg.Pool, "query">, projectId: string, { itemKind, itemRef, fromActor, toActor, itemTitle, fromState, toState, movedBy }: { itemKind: GovernedItem; itemRef: number; fromActor: string; toActor: string; itemTitle?: string; fromState?: string; toState?: string; movedBy?: string }): Promise<void> {
     await db.query("INSERT INTO notifications (project_id, event_type, item_kind, item_ref, from_actor, to_actor, project_name, item_title, from_state, to_state, moved_by) VALUES ($1, 'transition', $5, $2, $3, $4, (SELECT name FROM projects WHERE id = $1), $6, $7, $8, $9)",
       [projectId, itemRef, fromActor, toActor, itemKind, itemTitle ?? null, fromState ?? null, toState ?? null, movedBy ?? null]);
   },

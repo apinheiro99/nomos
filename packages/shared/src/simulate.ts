@@ -1,7 +1,7 @@
 import { artifactProblem, type ArtifactInput, type ArtifactModel } from "./artifacts.ts";
 import { DEFAULT_ACTOR, findPill } from "./pills.ts";
-import { defaultActorId, type ActorDirectory, type ExecutionType, type ItemType } from "./project.ts";
-import type { Transition, WorkflowDocument } from "./workflow.ts";
+import { defaultActorId, type ActorDirectory, type ExecutionType } from "./project.ts";
+import type { GovernedItem, Transition, WorkflowDocument } from "./workflow.ts";
 
 export type SimulationInput = {
   /** State the work item is in. */
@@ -10,7 +10,7 @@ export type SimulationInput = {
   toId: string;
   /** Who asks. */
   actorId: string;
-  itemType: ItemType;
+  itemType: GovernedItem;
   /** The Execution Type of the Task, when it has one. Only the default actor depends on it. */
   executionType?: ExecutionType | null;
   ownerId: string | null;

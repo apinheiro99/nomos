@@ -127,6 +127,8 @@ test("Task and Story cards follow a chosen description other than the one NOMOS 
 
 test("delete removes the rows: one version, or the whole template, which leaves its card type as None", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
+  // A default card description is in use while a project follows it.
+  await pool.query("INSERT INTO projects (name) VALUES ('P')");
   await use.templates.publish(draft);
   await use.templates.setStartsRound("task-description", { startsRound: true });
   const count = async (table: string) => (await pool.query(`SELECT 1 FROM ${table} WHERE id = 'task-description'`)).rowCount;
@@ -176,6 +178,8 @@ test("what is used needs a replacement, workflows keep a reference, and the dele
 
 test("the last template of a kind in use stays, and an emptied library stays empty after a restart", needsDatabase, () => withDatabase(async (pool) => {
   const { use } = await setup(pool);
+  // A default card description is in use while a project follows it.
+  await pool.query("INSERT INTO projects (name) VALUES ('P')");
   const ids = [...new Set((await use.templates.library()).versions.map((v) => v.id))];
   for (const id of ids.filter((i) => i !== "story-description" && i !== "task-description")) await use.templates.remove(id);
   await use.templates.remove("story-description", undefined, { id: "task-description", version: "1.1.0" });
@@ -183,7 +187,7 @@ test("the last template of a kind in use stays, and an emptied library stays emp
   await use.templates.setCards({ epic: null, story: null, task: null, issue: null });
   await use.templates.remove("task-description");
   const { use: restarted } = await setup(pool);
-  assert.deepEqual(await restarted.templates.library(), { versions: [], cards: { epic: null, story: null, task: null, issue: null } });
+  assert.deepEqual(await restarted.templates.library(), { versions: [], cards: { epic: null, story: null, task: null, issue: null }, projectCards: {} });
 }));
 
 test("data from before 0022: a filled library stays, and the copies in workflows become references", needsDatabase, () => withDatabase(async (pool) => {
@@ -613,4 +617,31 @@ test("card contracts for all four types survive persistence and reconnect", need
     assert.match(told, new RegExp(`Goal of ${kind}[^]*Write the ${kind}\\.`), kind);
   }
   await client.close();
+}));
+
+test("#255: a project writes its cards with the version it chose; the others keep the default", needsDatabase, () => withDatabase(async (pool) => {
+  const { use, client } = await setup(pool);
+  await use.templates.library();
+  const mine = await use.projects.create({ name: "Mine", start: "template" }, "k1", "test");
+  const other = await use.projects.create({ name: "Other", start: "template" }, "k2", "test");
+  await use.templates.publish(draft);
+  const chosen = await use.templates.setProjectCard(mine.id, { type: "task", template: { id: "task-description", version: "1.0.0" } });
+  assert.deepEqual(chosen.projectCards[mine.id], [{ type: "task", template: { id: "task-description", version: "1.0.0" } }]);
+  assert.deepEqual((await use.templates.cardContracts(other.id)).task?.sections, ["Goal", "Proof"]);
+  assert.notDeepEqual((await use.templates.cardContracts(mine.id)).task?.sections, ["Goal", "Proof"]);
+  // The Taiga tools check a card against the choice of the project it is created in.
+  const mcp = new Client({ name: "test", version: "1" });
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  const tools = createTaigaConnector(client, await use.templates.cardContracts(), (id) => use.templates.connectorContracts("taiga", String(id)));
+  await Promise.all([createNomosServer([tools], use).connect(far), mcp.connect(near)]);
+  const create = async (project: string) => (await mcp.callTool({ name: "taiga_tasks_create", arguments: { project: Number(project), subject: "s", description: "**Goal**\nx\n\n**Proof**\ny" } })).isError ?? false;
+  assert.deepEqual([await create(other.connectorProject), await create(mine.connectorProject)], [false, true]);
+  // A version a project writes with is in use: deleting it says what takes its place.
+  await assert.rejects(use.templates.remove("task-description", "1.0.0"), { code: "template-in-use" });
+  const replaced = await use.templates.remove("task-description", "1.0.0", { id: "task-description", version: "2.0.0" });
+  assert.equal(replaced.projectCards[mine.id][0].template?.version, "2.0.0");
+  await use.templates.setProjectCard(mine.id, { type: "task", template: null });
+  assert.equal((await use.templates.cardContracts(mine.id)).task, null);
+  await assert.rejects(use.templates.setProjectCard(mine.id, { type: "task", template: { id: "task-description", version: "9.0.0" } }), { code: "template-not-found" });
+  await assert.rejects(use.templates.setProjectCard("nothing", { type: "task", template: null }), { code: "project-not-found" });
 }));

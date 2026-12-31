@@ -123,12 +123,48 @@ test("a new template and a copy are born at 1.0.0, and the round setting stays",
   await expect(page.getByRole("heading", { level: 2, name: "New template copy" })).toBeVisible();
 });
 
-test("each type of item chooses its card description; Epics and Issues are not working yet", async ({ page }) => {
-  const stories = page.getByRole("combobox", { name: "Stories" });
-  await expect(stories).toHaveValue("story-description");
-  await stories.selectOption({ label: "None" });
-  await expect(stories).toHaveValue("");
-  for (const name of ["Epics", "Issues"]) await expect(page.getByRole("combobox", { name })).toHaveValue("");
+test("#255: the line below follows Use in projects; changing it touches only the selected project", async ({ page }) => {
+  const chooser = page.getByRole("navigation", { name: "Main" }).getByRole("combobox", { name: "Project" });
+  const line = (name: string) => page.getByRole("region", { name: "Card description by type of item" }).getByRole("combobox", { name });
+  const shown = (name: string) => line(name).locator("option:checked");
+  const projects = await chooser.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value));
+  expect(projects.length).toBeGreaterThan(1);
+  await expect(shown("Stories")).toHaveText("Story description 1.0.0");
+  await expect(shown("Issues")).toHaveText("None");
+  // A description named for a type of item, with two versions.
+  await pick(page, "Story description");
+  await page.getByRole("button", { name: "Copy as new template" }).click();
+  // The copy opens when NOMOS answers: typing before it would rename the original.
+  await expect(page.getByRole("heading", { level: 2, name: "Story description copy" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Name" }).fill("Epic description");
+  await page.getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect(page.getByRole("heading", { level: 2, name: "Epic description" })).toBeVisible();
+  const use = async () => {
+    await page.getByRole("button", { name: "Use in projects" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("checkbox", { name: "All" }).check();
+    await dialog.getByRole("button", { name: "Apply" }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await use();
+  for (const id of projects) {
+    await chooser.selectOption(id);
+    await expect(shown("Epics")).toHaveText("Epic description 1.0.0");
+  }
+  // Every project is on it: there is nothing left to choose.
+  await page.getByRole("button", { name: "Use in projects" }).click();
+  await expect(page.getByRole("dialog").getByText("already uses this version")).toHaveCount(projects.length);
+  await expect(page.getByRole("dialog").getByRole("checkbox", { name: "All" })).toBeDisabled();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  // One project alone, from the line below.
+  await chooser.selectOption(projects[1]);
+  await line("Epics").selectOption({ label: "Story description 1.0.0" });
+  for (const id of projects) {
+    await chooser.selectOption(id);
+    await expect(shown("Epics")).toHaveText(id === projects[1] ? "Story description 1.0.0" : "Epic description 1.0.0");
+  }
+  await line("Tasks").selectOption({ label: "None" });
+  await expect(shown("Tasks")).toHaveText("None");
 });
 
 test("a published template can be required in the workflow, and a newer one replaces it", async ({ page }) => {
@@ -269,7 +305,7 @@ test("a version and a whole template are deleted after asking, and a description
   await expectAccessible(page);
   await whole.getByRole("button", { name: "Delete template" }).click();
   await expect(library(page).getByRole("button", { name: /^Task Description/ })).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("story-description");
+  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("story-description@1.0.0");
 });
 
 test("a used template lists many users, and moves them to the replacement", async ({ page }) => {
@@ -551,4 +587,38 @@ test("#200: comparing equal settings says so", async ({ page }) => {
   await compareWith(page, "1.4.2");
   await expect(changes(page)).toContainText("Field rules and Agent Instructions are the same.");
   await expect(changes(page).getByRole("listitem")).toHaveCount(0);
+});
+
+test("#254: Use in projects puts the selected version in force wherever the template is used, once", async ({ page }) => {
+  // A move of the workflow in force asks for the template, at the version of today.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workflow" }).click();
+  // The screen opens on the draft of the example data: go to the version in force.
+  await page.getByRole("button", { name: /^1\.1\.0 latest$/ }).click();
+  await page.locator(".react-flow").getByLabel("Transition To Do to In Progress", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const inspector = page.getByRole("region", { name: "Inspector" });
+  await expect(inspector.getByRole("button", { name: "Delete Transition" })).toBeVisible();
+  const require = page.getByRole("region", { name: "Palette" }).locator("details", { has: page.locator("summary", { hasText: "Require" }) });
+  await require.locator("summary").click();
+  await require.getByRole("button", { name: "Template", exact: true }).click();
+  await inspector.getByRole("combobox", { name: "Template" }).selectOption({ label: "Story Readiness" });
+  await page.getByRole("button", { name: /^Update \d/ }).click();
+  await expect(page.getByText("is in force with your changes")).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Templates" }).click();
+  await pick(page, "Story Readiness");
+  await openText(page);
+  await toEnd(page);
+  await page.keyboard.type(" Say why.");
+  await page.getByRole("button", { name: /^Publish \d/ }).click();
+  await page.getByRole("button", { name: "Use in projects" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Use Story Readiness \d+\.\d+\.\d+ in projects$/ });
+  const all = dialog.getByRole("checkbox", { name: "All" });
+  await all.check();
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText(/New workflow version in force with Story Readiness/)).toBeVisible();
+  await page.getByRole("button", { name: "Use in projects" }).click();
+  await expect(all).toBeDisabled();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(dialog.getByText("already uses this version").first()).toBeVisible();
 });

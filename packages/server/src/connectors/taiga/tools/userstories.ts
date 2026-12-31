@@ -2,11 +2,11 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
-import { badDescription, bulkRefused, descriptionField, type CardContracts } from "./description.js";
+import { badDescription, bulkRefused, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
 import { listPage, pageArg } from "./pagination.js";
 
-export function registerUserStoryTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}) {
+export function registerUserStoryTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts) {
   const sections = contracts.story === undefined ? descriptionContract("story") : contracts.story;
   server.tool(
     "taiga_userstories_list",
@@ -68,7 +68,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       watchers: z.array(z.number()).optional(),
     },
     async (params) => {
-      const invalid = badDescription("story", params.description, sections);
+      const invalid = badDescription("story", params.description, await contractIn(projectContracts, "story", () => params.project!, sections));
       if (invalid) return invalid;
       const data = await withUuid(client, "userstory", await client.post("/userstories", params));
       return {
@@ -136,7 +136,7 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
     },
     async ({ id, ...body }) => {
       if (body.description !== undefined) {
-        const invalid = badDescription("story", body.description, sections);
+        const invalid = badDescription("story", body.description, await contractIn(projectContracts, "story", async () => ((await client.get(`/userstories/${id}`)) as { project: number }).project, sections));
         if (invalid) return invalid;
       }
       const data = await client.patch(`/userstories/${id}`, body);

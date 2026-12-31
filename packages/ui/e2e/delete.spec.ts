@@ -43,14 +43,13 @@ test("mock: with days set, a deleted template waits in Config and Restore brings
   await list.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("Nothing deleted is being kept.")).toBeVisible();
   await menu.getByRole("link", { name: "Templates" }).click();
-  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("story-description");
+  await expect(page.getByRole("combobox", { name: "Tasks" })).toHaveValue("story-description@1.0.0");
 });
 
 test("an emptied library shows an empty page that can start again", async ({ page }) => {
   test.slow(); // one deletion at a time through every template
-  // Example data with no projects: nothing is used once the card types are None.
+  // Example data with no projects: no card description is in use.
   await page.goto("/?scenario=empty#/templates");
-  for (const type of ["Stories", "Tasks"]) await page.getByRole("combobox", { name: type }).selectOption({ label: "None" });
   const library = page.getByRole("region", { name: "Templates" });
   await expect(library.getByRole("button", { name: "Add template" })).toBeVisible();
   const whole = library.getByRole("button", { name: "Delete template" });
