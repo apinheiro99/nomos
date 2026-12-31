@@ -179,7 +179,7 @@ export function registerEpicTools(server: McpServer, client: TaigaClient, contra
       const data = await client.getAll(`/epics/${epic_id}/related_userstories`);
       // The deployment returns creation order and ignores the stored `order`: sort as the Epic screen does (ties: newest Story first).
       const sorted = Array.isArray(data)
-        ? data.sort((a, b) => a.order - b.order || b.user_story - a.user_story).map(({ order: _position, ...rel }) => rel)
+        ? data.sort((a, b) => a.order - b.order || b.user_story - a.user_story).map((rel) => (delete rel.order, rel))
         : data;
       return {
         content: [
