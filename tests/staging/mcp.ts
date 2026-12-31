@@ -392,13 +392,13 @@ test("an Epic and an Issue move by an active workflow and no direct call changes
     const [from, to] = path[type];
     const card = await ok<Card>(claude, `${tools}_create`, { project: project.taiga, subject: `E2E ${number} governed ${type}` });
     const read = () => ok<Card>(claude, `${tools}_get`, { id: card.id });
-    assert.equal((await read()).status, from.id);
+    assert.equal((await read()).status, Number(from.id));
     const moved = await ok<Answer>(claude, "nomos_execute_transition", { project_id: project.id, item: card.ref, type, to: to.name, idempotency_key: `e2e-${number}-${type}-go` });
     assert.equal(moved.decision, "ALLOW", JSON.stringify(moved));
     const after = await read();
-    assert.equal(after.status, to.id);
-    await refused(claude, `${tools}_update`, { id: card.id, version: after.version, status: from.id }, "governed-property");
-    assert.equal((await read()).status, to.id);
+    assert.equal(after.status, Number(to.id));
+    await refused(claude, `${tools}_update`, { id: card.id, version: after.version, status: Number(from.id) }, "governed-property");
+    assert.equal((await read()).status, Number(to.id));
     t.diagnostic(`${type} #${card.ref}: ${from.name} -> ${to.name} by NOMOS; direct change back refused`);
   }
 });
