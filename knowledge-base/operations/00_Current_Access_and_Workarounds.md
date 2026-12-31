@@ -1,7 +1,7 @@
 ---
 title: NOMOS Current Capability and Access Status
-version: 1.2.0
-updated: 2026-12-23
+version: 1.3.0
+updated: 2026-12-31
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -21,7 +21,9 @@ This is a point-in-time operational guide. Code/tests/runtime and live NOMOS/Tai
 
 ## Current access path
 
-ChatGPT currently reaches NOMOS through the REACH project and the repository checkout. Runtime connection values live outside the public repository in `nomos-private/.env`. Source that file without printing it and use the official MCP SDK with `NOMOS_MCP_URL` and the GPT bearer token. Never copy endpoint/token values into tracked source, documentation, logs, or chat.
+ChatGPT web reaches NOMOS through its configured custom MCP plugin and the production Secure MCP Tunnel. The tunnel is an OpenAI route to the private MCP server; it is not a local Codex CLI connection. A local Codex CLI or Claude Code can connect directly over HTTP only when that machine can reach the NOMOS endpoint and supplies an agent MCP bearer token. Follow [[../mcp/02_Connecting_NOMOS_MCP|Connect Codex, Claude Code, or ChatGPT to NOMOS MCP]] for client setup.
+
+Runtime connection values and tokens stay outside the public repository. Never copy endpoint/token values into tracked source, documentation, logs, or chat. The Claude Code **Install in Claude Code** command uses a notifier token for wake messages; it does not provide the MCP bearer credential.
 
 A missing first-class NOMOS namespace in a ChatGPT session does not mean NOMOS is unavailable; use the REACH + Streamable HTTP MCP path.
 

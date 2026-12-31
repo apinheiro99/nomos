@@ -1,7 +1,7 @@
 ---
 title: NOMOS Agent Startup and Context Recovery
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2026-12-31
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -31,6 +31,7 @@ Live Task/Story state, owner, assignment, Request/Validation state, priority, ar
 6. Inspect source/tests/configuration when the requested action depends on implementation facts.
 7. Compare the live state with the applicable gate. Resume from evidence, not from remembered narrative.
 8. Ask the Product Owner only for a real missing decision, unavailable credential, destructive authorization, or ambiguous product/architecture requirement.
+9. Attribute evidence to its source. Label a Product Owner's visual/runtime confirmation as owner-confirmed; label plugin calls, GitLab job artifacts, and local tests by the evidence actually observed. Never imply that an agent personally checked a screen or runtime when the owner supplied that confirmation.
 
 ## What not to do
 
@@ -39,6 +40,7 @@ Live Task/Story state, owner, assignment, Request/Validation state, priority, ar
 - Do not infer a transition from a remembered workflow version.
 - Do not record current backlog/progress in the KB.
 - Do not bypass NOMOS for a property governed by the active workflow.
+- Do not present a blocked task update as a question without naming the precise decision and the resulting action in a couple of short lines.
 
 ## Expected result
 
