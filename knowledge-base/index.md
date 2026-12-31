@@ -1,7 +1,7 @@
 ---
 title: NOMOS Knowledge Base
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2026-12-31
 status: active
 doc_type: index
 domain: nomos
@@ -36,6 +36,7 @@ The KB contains durable operational knowledge. **Live work state never belongs h
 5. [[workflow/01_Governed_Transitions_and_Admission|Governed transitions and admission]]
 6. [[workflow/02_Handoff_and_Validation_Gates|Handoff and validation gates]]
 7. [[mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]
+   - [[mcp/02_Connecting_NOMOS_MCP|Connect Codex, Claude Code, or ChatGPT to NOMOS MCP]]
 8. [[operations/03_RAG_Research_Procedure|RAG research procedure]]
 9. [[operations/04_Taiga_Webhook_Observation|Taiga webhook observation]]
 

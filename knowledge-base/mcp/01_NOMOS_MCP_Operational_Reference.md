@@ -1,7 +1,7 @@
 ---
 title: NOMOS MCP Operational Reference
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2026-12-31
 status: active
 doc_type: reference
 domain: nomos-mcp
@@ -15,7 +15,28 @@ rag:
 
 ## Scope
 
-Use this reference to choose the NOMOS operation before falling back to lower-level Connector tools.
+Use this reference to choose a NOMOS operation before falling back to lower-level Connector tools. For endpoint setup, see [[02_Connecting_NOMOS_MCP|Connect Codex, Claude Code, or ChatGPT to NOMOS MCP]].
+
+## Discover tool parameters
+
+The live server's MCP `tools/list` response is the runtime contract. Each tool description and input schema defines its current name, required fields, allowed values, and result. Ask the client to inspect that schema before calling a tool if a parameter is unclear; do not guess an ID, enum, artifact shape, or revision.
+
+The repository source of truth is [`packages/server/mcp-capabilities.json`](../../packages/server/mcp-capabilities.json). It inventories each tool, input field names, access, authority, idempotency, output, and source. The JSON is intentionally concise and does not replace the runtime JSON Schema. Connector tool registrations are in `packages/server/src/connectors/taiga/mutations.ts` and the related connector tool modules.
+
+## Choose a tool family
+
+| Need | First tools to inspect | Contract detail |
+|---|---|---|
+| Find a project or the Connector project it maps to | `nomos_list_projects`, `nomos_list_connector_projects`, `nomos_get_project` | `project_id` is the NOMOS project identifier unless the tool schema says otherwise |
+| Resume or select work | `nomos_get_task_context`, `nomos_next_work_item` | Read current board/card state and execution order from the live result |
+| Check or perform a status change | `nomos_get_transitions`, `nomos_simulate_transition`, `nomos_execute_transition` | Read and supply the exact artifact and revision required by the active workflow |
+| Create or edit cards | `nomos_get_card_contract` plus the matching create/update tool | Use the advertised versioned description contract; creation requires its required sections and assign-to rules |
+| Inspect or update actors and permissions | `nomos_list_actors`, `nomos_save_actors` | Save with the revision returned by the read; administrative permission is required |
+| Work with notifications | `nomos_get_notifications`, `nomos_read_notifications` | Notification pointers prompt a fresh live-state read; they do not authorize a transition |
+| Manage workflow versions | `nomos_get_workflow`, `nomos_list_workflow_versions`, draft/publish/activate tools | Re-read on revision conflict; activated versions are immutable |
+| Search or manage templates | `nomos_search_templates`, `nomos_get_template`, `nomos_preview_template` and template write tools | Use `base_version`; preview before publishing a revision |
+
+For the complete inventory, including lower-level Taiga Connector tools and excluded API paths, use [`packages/server/mcp-capabilities.json`](../../packages/server/mcp-capabilities.json). Use NOMOS tools for governed changes; Connector tools do not bypass workflow admission.
 
 ## Read operations
 
