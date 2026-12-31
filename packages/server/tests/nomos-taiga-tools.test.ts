@@ -496,10 +496,10 @@ test("moving a Task reconciles a lost PATCH response after verifying the committ
 });
 
 /** Two cells of a Taskboard: rows come as Taiga answers them for order_by=us_order, with a Taiga `neighbors` that does not follow the screen. */
-function neighborFixture(milestone: number | null) {
+function neighborFixture(milestone: number | null, storyOrder = false) {
   const task = (ref: number, taskboard_order: number, us_order: number, more = {}) => ({ id: ref + 1000, ref, subject: `t${ref}`, project: 1, milestone, user_story: 9, status: 5, taskboard_order, us_order, ...more });
-  // screen: 232, 231, 230 (231 and 230 tie on taskboard_order); Story page: 230, 232, 231
-  const rows = [task(232, 1, 2), task(231, 2, 3), task(230, 2, 4), task(240, 0, 5, { status: 6 }), task(241, 0, 6, { user_story: 8 })];
+  // Taskboard: 232, 231, 230 (231 and 230 tie); Story page: 230, 232, 231.
+  const rows = [task(232, 1, 2), task(231, 2, 3), task(230, 2, storyOrder ? 1 : 4), task(240, 0, 5, { status: 6 }), task(241, 0, 6, { user_story: 8 })];
   const fake = fakeClient();
   fake.get = async (path, params) => {
     if (path === "/tasks") return rows.filter((row) => params.user_story === undefined || row.user_story === params.user_story);
@@ -529,11 +529,11 @@ test("task neighbors follow the visible Taskboard cell, by ref and by id", async
 });
 
 test("task neighbors outside a Sprint follow the Story page", async () => {
-  const fake = neighborFixture(null);
+  const fake = neighborFixture(null, true);
   const read = fake.get;
   // Taiga answers order_by=us_order already sorted by it
   fake.get = async (path, params) => (path === "/tasks" ? (await read(path, params)).sort((a, b) => a.us_order - b.us_order) : read(path, params));
   const client = await connected(fake);
-  assert.deepEqual(await neighborRefs(client, "taiga_tasks_get_by_ref", { ref: 231, project: 1 }), [232, 230]);
+  assert.deepEqual(await neighborRefs(client, "taiga_tasks_get_by_ref", { ref: 231, project: 1 }), [232, 240]);
   await client.close();
 });
