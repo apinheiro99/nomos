@@ -21,7 +21,7 @@ export function fakeTaiga() {
     if (state.down) throw new Error("connection refused");
     if (password === "wrong") throw Object.assign(new Error("refused"), { status: 401 });
   };
-  return { state, source: { ...taigaProjectSource(async () => ({ get: read, getAll: read }) as never), check, create: taigaProjectSource(async () => memory).create } };
+  return { state, source: { ...taigaProjectSource(async () => ({ get: read, getAll: read, getKeeping: (_keep: unknown, ...args: Parameters<typeof read>) => read(...args) }) as never), check, create: taigaProjectSource(async () => memory).create } };
 }
 
 export type Row = Record<string, unknown> & { id: number; name?: string };
@@ -58,5 +58,5 @@ export function memoryTaiga() {
     return Object.assign(row, body, typeof row.version === "number" ? { version: row.version + 1 } : {});
   };
   const remove = async (path: string) => { const rows = table(path); rows.splice(rows.findIndex((r) => r.id === Number(path.split("/")[2])), 1); };
-  return { state, tables, client: { get, getAll, post, patch, delete: remove, authenticatedUsername: async () => "robot" } as never };
+  return { state, tables, client: { get, getAll, getKeeping: (_keep: unknown, path: string, params?: Record<string, unknown>) => getAll(path, params), post, patch, delete: remove, authenticatedUsername: async () => "robot" } as never };
 }

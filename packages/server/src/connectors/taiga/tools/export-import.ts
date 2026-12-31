@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
+import { HIDDEN_ORDER_KEYS } from "../sanitize.js";
 
 export function registerExportImportTools(
   server: McpServer,
@@ -11,7 +12,8 @@ export function registerExportImportTools(
     "Export a project (returns export data or starts async export).",
     { id: z.number().describe("Project ID") },
     async ({ id }) => {
-      const data = await client.get(`/exporter/${id}`);
+      // A dump is a backup: it keeps the positions, or an import would lose the order.
+      const data = await client.getKeeping(HIDDEN_ORDER_KEYS, `/exporter/${id}`);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

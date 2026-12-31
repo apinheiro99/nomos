@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { badDescription, bulkRefused, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
-import { listPage, pageArg } from "./pagination.js";
+import { listPage, pageArg, screenPage } from "./pagination.js";
 
 export function registerUserStoryTools(server: McpServer, client: TaigaClient, contracts: CardContracts = {}, projectContracts?: ProjectContracts) {
   const sections = contracts.story === undefined ? descriptionContract("story") : contracts.story;
@@ -34,7 +34,13 @@ export function registerUserStoryTools(server: McpServer, client: TaigaClient, c
       order_by: z.string().optional().describe("Order field"),
     },
     async (params) => {
-      const data = await listPage(client, "/userstories", params);
+      const { epic, milestone, milestone__isnull, project, status } = params;
+      const screen = epic !== undefined ? { epic }
+        : milestone !== undefined ? { sprint: milestone }
+        : project !== undefined && milestone__isnull ? { backlog: project }
+        : project !== undefined && status !== undefined ? { kanban: { project, status } }
+        : undefined;
+      const data = screen && !params.order_by ? await screenPage(client, screen, params) : await listPage(client, "/userstories", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },

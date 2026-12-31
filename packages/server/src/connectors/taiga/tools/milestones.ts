@@ -2,12 +2,17 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
 import { listPage, pageArg } from "./pagination.js";
+import { sanitizeResponse, HIDDEN_ORDER_KEYS } from "../sanitize.js";
+import { inSprintOrder, type Row } from "../screen.js";
+
+type Sprint = Row & { user_stories?: Row[] };
+const storiesInOrder = (sprint: Sprint) => (sprint.user_stories ? { ...sprint, user_stories: inSprintOrder(sprint.user_stories) } : sprint);
 
 export function registerMilestoneTools(server: McpServer, client: TaigaClient) {
   server.tool("taiga_milestones_list", "List milestones/sprints. Filter by project. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.", {
       page: pageArg,
     project: z.number().optional(), closed: z.boolean().optional(),
-  }, async (params) => ({ content: [{ type: "text" as const, text: JSON.stringify(await listPage(client, "/milestones", params)) }] }));
+  }, async (params) => ({ content: [{ type: "text" as const, text: JSON.stringify(await listPage(client, "/milestones", params, (rows) => (rows as Sprint[]).map(storiesInOrder))) }] }));
 
   server.tool("taiga_milestones_create", "Create a milestone/sprint.", {
     project: z.number(), name: z.string(), estimated_start: z.string(), estimated_finish: z.string(),
@@ -15,7 +20,7 @@ export function registerMilestoneTools(server: McpServer, client: TaigaClient) {
   }, async (params) => ({ content: [{ type: "text" as const, text: JSON.stringify(await client.post("/milestones", params)) }] }));
 
   server.tool("taiga_milestones_get", "Get a milestone/sprint by ID.", { id: z.number() },
-    async ({ id }) => ({ content: [{ type: "text" as const, text: JSON.stringify(await client.get(`/milestones/${id}`)) }] }));
+    async ({ id }) => ({ content: [{ type: "text" as const, text: JSON.stringify(sanitizeResponse(storiesInOrder((await client.getKeeping(HIDDEN_ORDER_KEYS, `/milestones/${id}`)) as Sprint))) }] }));
 
   server.tool("taiga_milestones_update", "Update a milestone/sprint. Governance of fields such as closed belongs to NOMOS admission, not the Connector.", {
     id: z.number(), name: z.string().optional(), estimated_start: z.string().optional(), estimated_finish: z.string().optional(),

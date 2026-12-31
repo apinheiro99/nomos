@@ -2,7 +2,7 @@ import { z } from "zod";
 import { withUuid } from "../identity.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TaigaClient } from "../client.js";
-import { listPage, pageArg } from "./pagination.js";
+import { listPage, pageArg, screenPage } from "./pagination.js";
 import { badDescription, bulkRefused, descriptionField, type CardContracts, contractIn, type ProjectContracts } from "./description.js";
 import { descriptionContract } from "@nomos/shared";
 import { canonicalizeText, projectResolver, projectTypeResolver } from "../references.js";
@@ -17,7 +17,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
   const sections = contracts.task === undefined ? descriptionContract("task") : contracts.task;
   server.tool(
     "taiga_tasks_list",
-    "List tasks with optional filters. Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
+    "List tasks with optional filters. With user_story or milestone they come in the order the screen shows (Story page or Taskboard cell). Pages of 30: when the answer is {results, has_more, next_page}, ask again with page = next_page.",
     {
       page: pageArg,
       project: z.number().optional().describe("Project ID"),
@@ -38,7 +38,8 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
       order_by: z.string().optional(),
     },
     async (params) => {
-      const data = await listPage(client, "/tasks", params);
+      const screen = params.user_story !== undefined ? { storyPage: params.user_story } : params.milestone !== undefined ? { taskboard: params.milestone } : undefined;
+      const data = screen && !params.order_by ? await screenPage(client, screen, params) : await listPage(client, "/tasks", params);
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(data) },
@@ -250,7 +251,7 @@ export function registerTaskTools(server: McpServer, client: TaigaClient, contra
   bulkTaskOrder(
     "taiga_tasks_bulk_update_taskboard_order",
     "bulk_update_taskboard_order",
-    "Bulk update the order of tasks in the taskboard (taskboard_order).",
+    "Raw write of Taskboard positions. To move a Task use taiga_move, which keeps the Taskboard and the Story page in the same order.",
     { status_id: z.number().optional(), milestone_id: z.number().optional() },
   );
 
