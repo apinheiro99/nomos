@@ -28,6 +28,13 @@ const by = (...keys: string[]) => (a: Row, b: Row) => {
 /** Stories inside a Sprint, also as a Sprint response nests them. */
 export const inSprintOrder = (rows: Row[]) => [...rows].sort(by("sprint_order", "backlog_order", "ref"));
 
+/** The whole list with the given rows in their new sequence, in the places they already take. */
+export const inPlace = (all: Row[], seq: Row[]) => {
+  const moved = new Set(seq.map((row) => row.id));
+  let next = 0;
+  return all.map((row) => (moved.has(row.id) ? seq[next++] : row));
+};
+
 export async function readScreen(client: TaigaClient, screen: Screen, filters: Record<string, unknown> = {}): Promise<Row[]> {
   const read = async (path: string, field: string, params: Record<string, unknown>) =>
     (await client.getKeeping(HIDDEN_ORDER_KEYS, path, { ...filters, ...params, order_by: field })) as Row[];

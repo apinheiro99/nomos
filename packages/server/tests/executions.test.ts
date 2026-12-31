@@ -1127,6 +1127,23 @@ test("a status moved by hand gets the assignee of its Transition once; echoes an
   assert.deepEqual([state.writes, (await journal())[0].result], [2, "deny"]);
 }));
 
+test("an assignment after a manual move is tried again on a fresh read, a few times only", needsDatabase, () => withDatabase(async (pool) => {
+  const { id, use, real, state, tables, status, patches } = await governed(pool);
+  await ownAccounts(use, id, tables);
+  const moved = () => use.executions.statusMoved(String(tables.projects[0].id), { entity: "task", ref: 1, from: "Human Decision", to: "Validation", at: new Date().toISOString() });
+  const journal = async () => (await use.audit.list(id, { type: "transition" })).items.filter((e) => e.actor === "NOMOS").map((e) => e.result);
+  tables.tasks[0].status = status("Validation");
+  // Somebody else wrote between the read and the write.
+  state.move = async () => { state.move = real.move; tables.tasks[0].version = Number(tables.tasks[0].version) + 1; throw Object.assign(new Error("version"), { status: 400 }); };
+  await moved();
+  assert.deepEqual([state.writes, patches.at(-1)?.version, await journal()], [2, 2, ["allow"]]);
+
+  tables.tasks[0].assigned_to_extra_info = { username: "owner" };
+  state.move = async () => { throw Object.assign(new Error("version"), { status: 400 }); };
+  await moved();
+  assert.deepEqual([state.writes, await journal()], [5, ["deny", "allow"]]);
+}));
+
 test("the webhook reconciles a manual move once, whatever the number of deliveries", needsDatabase, () => withDatabase(async (pool) => {
   const { use, state, tables, status, patches } = await governed(pool);
   const dir = await mkdtemp(path.join(tmpdir(), "nomos-webhook-"));

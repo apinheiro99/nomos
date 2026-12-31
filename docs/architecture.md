@@ -632,7 +632,7 @@ Arrastar no Taskboard do Taiga não atualiza a posição da lista da Story: numa
 
 Os `neighbors` da leitura de uma Task (`taiga_tasks_get`, `taiga_tasks_get_by_ref`) são a anterior e a próxima na célula do Taskboard; fora de uma Sprint, na lista da Story; `null` nas pontas. Eles substituem os `neighbors` do Taiga, que não seguem nenhuma tela.
 
-Um movimento grava posições únicas no container, relê a tela e responde `verified`. Se a gravação de uma Story mudasse a Sprint de uma Task, nada é gravado. A lista de Sprints segue as datas e não é reordenável. Kanban e Sprint não são sincronizados entre si.
+Um movimento grava posições únicas no container, relê a tela e responde `verified`. Se a gravação de uma Story mudasse a Sprint de uma Task, nada é gravado. A lista de Sprints segue as datas e não é reordenável. O Kanban segue a Sprint: em cada coluna (status e swimlane), as Stories de Sprints abertas ficam na ordem da tela da Sprint, as Sprints pela data, e as demais mantêm o lugar. O Taiga não avisa quando um card é só arrastado, então o NOMOS confere cada projeto a cada minuto, sem guardar nada (`kanban-sync.ts`). Arrastar no Kanban uma Story de Sprint é desfeito; `taiga_move` no Kanban grava nas duas telas e recusa pôr uma Sprint posterior acima de uma anterior.
 
 ### 4.4 MCP/API Surface
 
