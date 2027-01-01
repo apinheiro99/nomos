@@ -1,7 +1,7 @@
 ---
 title: NOMOS MCP Operational Reference
-version: 1.2.0
-updated: 2026-12-31
+version: 1.3.0
+updated: 2027-01-01
 status: active
 doc_type: reference
 domain: nomos-mcp
@@ -12,6 +12,12 @@ rag:
 ---
 
 # NOMOS MCP Operational Reference
+
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 1.3.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 
 ## Scope
 
@@ -36,7 +42,7 @@ A field or command that does not exist is an error and nothing is written: there
 | Create or edit cards | `nomos_get_card_contract` plus the matching create/update tool | Use the advertised versioned description contract; creation requires its required sections and assign-to rules |
 | Inspect or update actors and permissions | `nomos_list_actors`, `nomos_save_actors` | Save with the revision returned by the read; administrative permission is required |
 | Work with notifications | `nomos_get_notifications`, `nomos_read_notifications` | Notification pointers prompt a fresh live-state read; they do not authorize a transition |
-| Manage workflow versions | `nomos_get_workflow`, `nomos_list_workflow_versions`, draft/publish/activate tools | Re-read on revision conflict; activated versions are immutable |
+| Manage workflow versions | `nomos_get_workflow`, `nomos_list_workflow_versions`, draft/publish/activate tools | Re-read on revision conflict; read the current version and revision before changes |
 | Search or manage templates | `nomos_search_templates`, `nomos_get_template`, `nomos_preview_template` and template write tools | Use `base_version`; preview before publishing a revision |
 
 For the complete inventory, including lower-level Taiga Connector tools and excluded API paths, use [`packages/server/mcp-capabilities.json`](../../packages/server/mcp-capabilities.json). Use NOMOS tools for governed changes; Connector tools do not bypass workflow admission.
@@ -66,7 +72,7 @@ Every other capability (templates, retention, default workflow, wake settings, d
 | Create workflow draft | `nomos_create_draft` | Base it on the intended version |
 | Save draft | `nomos_save_draft` | Send the revision you read; retry by re-reading on conflict |
 | Rename workflow | `nomos_rename_workflow` | Metadata only; does not change workflow behavior |
-| Activate workflow | `nomos_activate_workflow` | Activated version becomes immutable |
+| Activate workflow | `nomos_activate_workflow` | Activation is explicit; in-place changes require the current active revision and the supported contract |
 | Replace actor policy | `nomos_save_actors` | Read current revision first |
 | Mark notifications read | `nomos_read_notifications` | Does not change Task state |
 
@@ -86,7 +92,7 @@ Direct Connector tools are appropriate for non-governed properties and supported
 
 ## Card descriptions
 
-Task/Story creation uses versioned description contracts from `templates/`. Invalid missing/extra/repeated/out-of-order/blank sections are rejected rather than repaired. Bulk Task/Story creation is not the normal contract; use unit create operations.
+Task/Story creation uses versioned description contracts from the persisted template library. Invalid missing/extra/repeated/out-of-order/blank sections are rejected rather than repaired. Bulk Task/Story creation is not the normal contract; use unit create operations.
 
 ## Validation of card-description contracts
 
@@ -98,7 +104,7 @@ For local server tests, `npm test -w @nomos/server` requires `DATABASE_URL` for 
 
 Over MCP: create or duplicate with `nomos_create_template`, check with `nomos_preview_template`, publish one new version with `nomos_revise_template` (send `base_version`; NOMOS numbers it, or takes a `version` above the newest chosen by hand, as the screen does), and point a workflow draft at it with `nomos_set_draft_template`. Do not copy template content into `nomos_save_draft` by hand: it is refused when it differs from the library.
 
-Edit source templates only under `templates/` and bootstrap seeds under `defaults/`. `npm run build -w @nomos/shared` validates/regenerates derived shared content. Editing a source template does not mutate already-persisted workflows/presets.
+The shipped library seed lives in `packages/server/migrations/0022_templates_one_source.sql`, with recovered guidance in `0027_templates_agent_instructions.sql`; bootstrap presets live under `defaults/`. `scripts/generate-templates.ts`, run by `npm run build -w @nomos/shared`, validates these inputs and regenerates derived shared content. Use the template library operations for current persisted templates; do not edit historical migrations to change deployed templates.
 
 ## Source traceability
 

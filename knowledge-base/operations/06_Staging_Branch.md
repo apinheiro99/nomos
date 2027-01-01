@@ -1,7 +1,7 @@
 ---
 title: NOMOS Staging Branch
-version: 1.1.0
-updated: 2026-12-31
+version: 1.2.0
+updated: 2027-01-01
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -12,6 +12,12 @@ rag:
 ---
 
 # NOMOS Staging Branch
+
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 1.2.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 
 ## Objective
 
@@ -25,10 +31,9 @@ Test a branch on the staging server without reaching production. Used while NOMO
 2. `git push --force origin <branch>:staging`. Tests are skipped when that commit already passed.
 3. A fix committed on `staging` returns to its branch by merge request, without "delete source branch", before `staging` is overwritten again.
 4. After the final staging pipeline passes, confirm there is no open merge request from `staging` and no change that exists only there, then remove the branch. If a pipeline fails, keep `staging` until the cause is fixed, the fix is back on its source branch and the final pipeline passes.
-   - Remove the protection with the GitLab MCP `unprotect_branch` tool.
-   - `git push origin --delete staging`.
-   - Recreate the protection with `protect_branch`: push and merge for Maintainers, force push enabled.
-   - Verify that the branch is gone and the protection rule exists. The next push recreates the branch.
+   - Delete `staging` only when the existing protection and permissions allow it.
+   - If protection prevents deletion, report the exact blocker to the owner. Do not remove or recreate branch protection to bypass it; changing access requires the owner's explicit authorization.
+   - Verify the resulting branch state and preserve the approved protection configuration.
 
 ## Rules
 

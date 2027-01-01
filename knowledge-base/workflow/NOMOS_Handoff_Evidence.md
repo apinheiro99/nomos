@@ -1,6 +1,6 @@
 ---
 title: NOMOS Handoff and Validation Gates
-version: 2.0.0
+version: 2.1.0
 updated: 2027-01-01
 status: active
 doc_type: procedure
@@ -17,13 +17,14 @@ rag:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 | 2.0.0 | 2027-01-01 | Align roles and correction routing with the shared workflow |
 | 1.3.0 | 2026-12-31 | Require validation claims to be checked against primary evidence |
 | 1.2.0 | 2026-12-23 | Existing handoff and validation gates |
 
 ## Authority
 
-The shared [[../task-story-workflow/00_Index|Task and Story workflow]] governs actor roles, sequence and correction routing. This page adds evidence checks; its references to Planner, Executor and Validator are roles from live assignment. For narrow test-only fixes use [[../task-story-workflow/06_Task_Validation|Task validation]].
+The shared [[00_Index|Task and Story workflow]] governs actor roles, sequence and correction routing. This page adds evidence checks; its references to Planner, Executor and Validator are roles from live assignment. For narrow test-only fixes use [[06_Task_Validation|Task validation]].
 
 ## Objective
 
@@ -93,7 +94,7 @@ Do not manufacture a new commit just to close the card. A green validated SHA re
 
 ## See also
 
-- [[01_Governed_Transitions_and_Admission|Governed transitions and admission]]
+- [[NOMOS_Governance|Governed transitions and admission]]
 - [[../operations/02_Canonical_Delivery_Loop|Canonical delivery loop]]
 
 ## Template guidance versus authored evidence

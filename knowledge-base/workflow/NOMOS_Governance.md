@@ -1,7 +1,7 @@
 ---
 title: NOMOS Governed Transitions and Admission Boundary
-version: 1.0.0
-updated: 2026-12-19
+version: 1.1.0
+updated: 2027-01-01
 status: active
 doc_type: concept
 domain: nomos-workflow
@@ -12,6 +12,12 @@ rag:
 ---
 
 # NOMOS Governed Transitions and Admission Boundary
+
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 1.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 
 ## Core authority
 
@@ -38,7 +44,7 @@ Never use a direct Taiga tool to "make the board match" after NOMOS denied a gov
 
 ## Workflow versions
 
-Active workflow versions are immutable. To change governance:
+Read the active workflow and current revision before changing governance. The draft-and-activate path is:
 
 1. read the current workflow;
 2. create a draft based on the intended version;
@@ -47,7 +53,7 @@ Active workflow versions are immutable. To change governance:
 5. activate the draft explicitly;
 6. re-read live state before relying on the new rules.
 
-Changing a template file does not retroactively mutate a persisted WorkflowVersion.
+The supported `nomos_save_draft` contract also permits an administrator to edit the active version with `in_force: true` and the revision just read. The server validates the change against live Connector state, records it and refuses a stale revision. Do not assume the active document is immutable; reread it before acting. Template source changes do not retroactively rewrite persisted workflows.
 
 ## External Taiga changes
 
@@ -59,5 +65,5 @@ Ambiguous governance, identity, workflow version, artifact contract, or Connecto
 
 ## See also
 
-- [[02_Handoff_and_Validation_Gates|Handoff and validation gates]]
+- [[NOMOS_Handoff_Evidence|Handoff and validation gates]]
 - [[../mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]

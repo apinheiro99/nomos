@@ -1,10 +1,10 @@
 ---
 title: To Do — Planner and Blueprint handoff
-version: 1.0.0
+version: 1.1.0
 updated: 2027-01-01
 status: active
 doc_type: procedure
-domain: task-story-workflow
+domain: engineering-workflow
 authority: canonical
 source_of_truth: true
 rag:
@@ -17,6 +17,7 @@ rag:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 | 1.0.0 | 2027-01-01 | Consolidated approved Task and Story workflow into navigable procedures |
 
 ## Scope

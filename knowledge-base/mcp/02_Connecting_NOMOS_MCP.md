@@ -1,7 +1,7 @@
 ---
 title: Connect Codex, Claude Code, or ChatGPT to NOMOS MCP
-version: 1.0.0
-updated: 2026-12-31
+version: 1.1.0
+updated: 2027-01-01
 status: active
 doc_type: procedure
 domain: nomos-mcp
@@ -17,6 +17,7 @@ rag:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 | 1.0.0 | 2026-12-31 | Document agent token setup, client configuration, and live tool discovery |
 
 ## Objective
@@ -25,7 +26,7 @@ Connect an MCP client to NOMOS using the agent's own MCP bearer token, then conf
 
 ## Before connecting
 
-- The MCP endpoint is the NOMOS server's `/mcp` endpoint. Replace `<NOMOS_MCP_URL>` with the endpoint supplied for the target environment; do not infer a production or staging address from this repository.
+- The MCP endpoint is the NOMOS server's `/mcp` endpoint. Replace `<NOMOS_BASE_URL>` with the base server URL supplied for the target environment, without a trailing `/mcp`; the full MCP address appends `/mcp` once; do not infer a production or staging address from this repository.
 - The client machine must be able to reach that endpoint. Direct HTTP works only when network routing, DNS, and firewall policy allow the client to reach NOMOS. NOMOS production currently has an OpenAI Secure MCP Tunnel for ChatGPT; the tunnel does not make a private endpoint directly reachable from a developer machine.
 - With the database-backed server, every MCP request must send `Authorization: Bearer <agent MCP token>`. A notifier token is different and cannot authenticate MCP calls.
 - Create/reveal credentials only in the NOMOS UI. Never put real URLs or tokens in this repository, shell history, issue text, or chat.
@@ -45,7 +46,7 @@ Codex CLI, its IDE extension, and ChatGPT desktop on the same host share `~/.cod
 
 ```toml
 [mcp_servers.nomos]
-url = "<NOMOS_MCP_URL>/mcp"
+url = "<NOMOS_BASE_URL>/mcp"
 bearer_token_env_var = "NOMOSAUTH"
 ```
 
@@ -60,7 +61,7 @@ Use an HTTP MCP server entry in the user's private Claude configuration (`~/.cla
   "mcpServers": {
     "nomos": {
       "type": "http",
-      "url": "<NOMOS_MCP_URL>/mcp",
+      "url": "<NOMOS_BASE_URL>/mcp",
       "headers": {
         "Authorization": "Bearer ${NOMOSAUTH}"
       }

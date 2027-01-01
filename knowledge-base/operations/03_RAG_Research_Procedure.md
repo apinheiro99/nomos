@@ -1,6 +1,6 @@
 ---
 title: NOMOS RAG Research Procedure
-version: 2.0.0
+version: 2.1.0
 updated: 2027-01-01
 status: active
 doc_type: procedure
@@ -17,6 +17,7 @@ rag:
 
 | Version | Date | Change |
 |---|---|---|
+| 2.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 | 2.0.0 | 2027-01-01 | Align roles, evidence and navigation with the shared workflow |
 
 ## Objective
@@ -38,7 +39,7 @@ Example:
 
 ## Mandatory research gates
 
-The Planner researches material uncertainties before the Blueprint. The Validator reuses verified evidence and researches only unresolved review questions or stale findings. Follow [[../task-story-workflow/03_To_Do_Planning|Planning and evidence reuse]]: choose queries for the actual architecture, contract, test or failure question; do not impose an arbitrary query count or repeat verified research. Record material findings and unavailable sources honestly.
+The Planner researches material uncertainties before the Blueprint. The Validator reuses verified evidence and researches only unresolved review questions or stale findings. Follow [[../workflow/03_To_Do_Planning|Planning and evidence reuse]]: choose queries for the actual architecture, contract, test or failure question; do not impose an arbitrary query count or repeat verified research. Record material findings and unavailable sources honestly.
 
 ## Evidence rule
 
@@ -51,4 +52,4 @@ Record only findings that materially affect the plan, test strategy, risk, or de
 ## See also
 
 - [[02_Canonical_Delivery_Loop|Canonical delivery loop]]
-- [[../workflow/02_Handoff_and_Validation_Gates|Handoff and validation gates]]
+- [[../workflow/NOMOS_Handoff_Evidence|Handoff and validation gates]]
