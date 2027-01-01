@@ -1,7 +1,7 @@
 ---
 title: NOMOS Knowledge Base
-version: 1.1.0
-updated: 2026-12-31
+version: 1.2.0
+updated: 2027-01-01
 status: active
 doc_type: index
 domain: nomos
@@ -25,6 +25,10 @@ The KB contains durable operational knowledge. **Live work state never belongs h
 2. **`docs/architecture.md`** — canonical architecture and durable technical invariants.
 3. **This Knowledge Base** — canonical reusable operating procedures, current access limitations, and temporary workarounds.
 4. Chat/memory — convenience only; never authority.
+
+## General workflow for every project
+
+Use [[task-story-workflow/00_Index|Task and Story workflow — navigate by state or question]] before acting. Roles and execution gates are defined there; the pages below describe NOMOS integration details.
 
 ## Start here
 
