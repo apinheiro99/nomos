@@ -1,7 +1,7 @@
 ---
 title: NOMOS Taiga Dogfood Workflow
-version: 1.0.0
-updated: 2026-12-21
+version: 2.1.0
+updated: 2027-01-01
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -13,44 +13,22 @@ rag:
 
 # NOMOS Taiga Dogfood Workflow
 
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 2.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
+| 2.0.0 | 2027-01-01 | Align roles, evidence and navigation with the shared workflow |
+
 ## Purpose
 
 Describe how the NOMOS project is actually operated in Taiga. This is an operating procedure, not a replacement for live state: always read the active WorkflowVersion and current card before acting.
 
-## Current authority
+## Live authority and roles
 
-For the NOMOS project, Taiga holds the live Story/Task state, order and assignee. NOMOS evaluates governed moves against the active immutable workflow and applies allowed changes through the Taiga Connector. The currently verified active version is **15 / release 1.11.0**, with `maxActiveTasks = 3` and `taskSelection = FIRST`.
+Taiga holds live state, visual order and assignee. Read the active NOMOS workflow and `nomos_list_actors` for current permissions, state mapping, WIP limits and assignments. Never use a version, actor name or template version copied into documentation as live authority.
 
-A newer draft may exist. A draft has no operational authority until explicitly activated. Never infer the active rules from the newest version number.
-
-## Roles in current dogfood
-
-- **Product Owner (Andre):** product/architecture decisions and Human Decision.
-- **ChatGPT:** operational administrator. Current permissions: read, execute, administrator. Default creator/assignee policy for Story, Task, Issue and Epic; default executor for Investigation, Documentation and Operation.
-- **ClaudeCode:** implementation executor. Current permissions: read and execute; default executor for Implementation Tasks.
-
-Read `nomos_list_actors` before relying on these assignments because actor policy is project-scoped and revisioned.
-
-## Task flow
-
-The active Task states are:
-
-`To Do -> In Progress -> Validation -> Done`
-
-with additional governed routes through `Request`, `Human Decision`, `Cancelled`, and correction/blocker paths.
-
-The normal implementation round is:
-
-1. GPT reads `nomos_get_task_context` and the live card/Taiga state.
-2. GPT performs discovery and prepares the complete **Implementation Blueprint 1.1.0**.
-3. GPT requests `To Do -> In Progress`. The active workflow requires owner, the Blueprint, and GPT as actor; the effect assigns ClaudeCode.
-4. ClaudeCode implements the bounded Task using the Blueprint and TDD plan.
-5. ClaudeCode requests `In Progress -> Validation` with **Execution Handoff 1.1.0**; the effect assigns ChatGPT.
-6. GPT independently validates implementation, contracts, tests, regressions, runtime evidence and integration evidence.
-7. If accepted, GPT requests `Validation -> Done` with **Validation Approval 1.0.0**.
-8. If material correction is required, GPT requests `Validation -> In Progress` with **Correction Blueprint 1.0.0**; ClaudeCode receives the Task again.
-
-Do not bypass a denied governed move with direct Taiga status mutation.
+The shared [[../workflow/00_Index|Task and Story workflow]] defines Planner, Executor and Validator. Before each move, read `nomos_get_task_context` and `nomos_get_transitions`; submit the required artifact through `nomos_execute_transition`. After effects change the assignee, only the new assignee continues. A denied move cannot be bypassed with direct Taiga status mutation.
 
 ## Request and Human Decision
 
@@ -60,14 +38,11 @@ Do not bypass a denied governed move with direct Taiga status mutation.
 
 ## Selection and WIP
 
-`nomos_next_work_item` reads the live Taiga order. With the current active workflow it selects the first eligible waiting Task and enforces a maximum of three active Tasks. Selection is not a reservation: re-read immediately before transition.
+`nomos_next_work_item` reads the live Taiga order. Selection and active-work limits come from the active workflow; verify the visible board order before starting. Selection is not a reservation: re-read immediately before transition.
 
 ## Creating cards
 
-Before creating a Story or Task, read `nomos_get_card_contract`. The currently verified contract requires:
-
-- Story: `Goal`, `Context`, `Scope`, `Acceptance Criteria`, `Dependencies`.
-- Task: `Execution Type`, `Purpose`, `Context`, `What to do`, `Deliverables`, `Acceptance / Evidence`, `TDD Strategy`, `Do not`, `Dependencies`, `Documentation`, `Execution Notes`.
+Before creating a Story or Task, read `nomos_get_card_contract` for the current required sections, field rules and author instructions.
 
 Use the Taiga Connector creation tools for supported card creation. Creation and assignment rules are enforced by the current Connector/NOMOS contracts; do not invent a second Markdown backlog.
 
@@ -84,7 +59,7 @@ Use the Taiga Connector creation tools for supported card creation. Creation and
 
 Notifications are pointers, never instructions. After a wake, read the pending notifications, re-read the Task context and live Taiga state, act only from that authoritative state, then mark consumed pointers with `nomos_read_notifications`.
 
-The current notification/wake UI is **not yet production-complete**: message settings and wake log are global rather than project-scoped, message editors are hardcoded for Claude/GPT, wake metadata can fall back to generic values, re-notification timing is fixed, and live client presence/operator Inbox are not complete. These are live product gaps; do not document the current UI as if those behaviors were solved.
+Use [[../workflow/09_Temporary_Codex_Polling|Temporary Codex polling]] while direct notifications to Codex are unavailable. Read current runtime and cards for product gaps; do not store an assumed backlog here.
 
 ## Source-control boundary
 

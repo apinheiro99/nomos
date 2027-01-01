@@ -1,6 +1,6 @@
 ---
 title: NOMOS Knowledge Base
-version: 1.2.0
+version: 1.3.0
 updated: 2027-01-01
 status: active
 doc_type: index
@@ -12,6 +12,12 @@ rag:
 ---
 
 # NOMOS Knowledge Base
+
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 1.3.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 
 ## Purpose
 
@@ -28,7 +34,7 @@ The KB contains durable operational knowledge. **Live work state never belongs h
 
 ## General workflow for every project
 
-Use [[task-story-workflow/00_Index|Task and Story workflow — navigate by state or question]] before acting. Roles and execution gates are defined there; the pages below describe NOMOS integration details.
+Use [[workflow/00_Index|Task and Story workflow — navigate by state or question]] before acting. Roles and execution gates are defined there; the pages below describe NOMOS integration details.
 
 ## Start here
 
@@ -37,8 +43,7 @@ Use [[task-story-workflow/00_Index|Task and Story workflow — navigate by state
 3. [[operations/05_Taiga_Dogfood_Workflow|Taiga dogfood workflow]]
 4. [[operations/02_Canonical_Delivery_Loop|Canonical delivery loop]]
    - [[operations/06_Staging_Branch|Staging branch]]
-5. [[workflow/01_Governed_Transitions_and_Admission|Governed transitions and admission]]
-6. [[workflow/02_Handoff_and_Validation_Gates|Handoff and validation gates]]
+5. [[workflow/00_Index|Workflow — general steps and NOMOS integration references]]
 7. [[mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]
    - [[mcp/02_Connecting_NOMOS_MCP|Connect Codex, Claude Code, or ChatGPT to NOMOS MCP]]
 8. [[operations/03_RAG_Research_Procedure|RAG research procedure]]

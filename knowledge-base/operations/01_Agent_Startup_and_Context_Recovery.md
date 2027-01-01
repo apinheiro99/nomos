@@ -1,7 +1,7 @@
 ---
 title: NOMOS Agent Startup and Context Recovery
-version: 1.1.0
-updated: 2026-12-31
+version: 1.2.0
+updated: 2027-01-01
 status: active
 doc_type: procedure
 domain: nomos-operations
@@ -12,6 +12,12 @@ rag:
 ---
 
 # NOMOS Agent Startup and Context Recovery
+
+## Version history
+
+| Version | Date | Change |
+|---|---|---|
+| 1.2.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 
 ## Objective
 
@@ -24,7 +30,7 @@ Live Task/Story state, owner, assignment, Request/Validation state, priority, ar
 ## Startup procedure
 
 1. Read this Knowledge Base index and [[00_Current_Access_and_Workarounds|Current access and transitional workarounds]] so the current physical access path and known limitations are explicit.
-2. Start with [[../task-story-workflow/00_Index|Shared Task and Story workflow]] and its common rules; then read only the page for the current state or question and the relevant project integration reference.
+2. Start with [[../workflow/00_Index|Shared Task and Story workflow]] and its common rules; then read only the page for the current state or question and the relevant project integration reference.
 3. Read the live NOMOS project/task context. For a Task pointer, prefer `nomos_get_task_context`; for selection, use `nomos_next_work_item`; for transition options, use `nomos_get_transitions`.
 4. Read the active WorkflowVersion before changing governed behavior.
 5. Inspect the actual Git branch, SHA, working tree, and relevant repository integration evidence.
@@ -49,5 +55,5 @@ A new agent can answer: what is live now, what gate applies, what evidence is mi
 ## See also
 
 - [[02_Canonical_Delivery_Loop|Canonical delivery loop]]
-- [[../workflow/01_Governed_Transitions_and_Admission|Governed transitions and admission]]
+- [[../workflow/NOMOS_Governance|Governed transitions and admission]]
 - [[../mcp/01_NOMOS_MCP_Operational_Reference|NOMOS MCP operational reference]]
