@@ -1,6 +1,6 @@
 ---
 title: In Progress — Executor and execution handoff
-version: 1.1.0
+version: 1.2.0
 updated: 2027-01-01
 status: active
 doc_type: procedure
@@ -17,6 +17,7 @@ rag:
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2.0 | 2027-01-01 | Clarify genuine RED evidence, removal-only verification and invariant checks |
 | 1.1.0 | 2027-01-01 | Consolidate workflow navigation and align current operating guidance |
 | 1.0.0 | 2027-01-01 | Consolidated approved Task and Story workflow into navigable procedures |
 
@@ -37,6 +38,13 @@ Open when an assigned Task is In Progress and its Blueprint is approved.
 - Verify that every implementation change has its corresponding new or updated test, and that E2E coverage follows the real user path without mocks or smoke-only substitutes.
 - Record exact commands, results, changed paths, and limitations in the execution handoff. Do not commit or push before Validation approval.
 - Move the card to Validation using the active tracker contract.
+
+## Apply the engineering principles during execution
+
+1. Establish the behavior boundary from the approved Blueprint. For a behavior change, run a focused test that fails because the product lacks exactly that behavior. A deliberately false expectation or broken fixture is not RED. This follows the reasoning behind RED → GREEN → REFACTOR in Martin Fowler's [TDD description](https://martinfowler.com/bliki/TestDrivenDevelopment.html) and the RAG book *Pragmatic Unit Testing in Java with JUnit*, section "Making It Fail"; the live product contract decides what the test must expect.
+2. Make the smallest code change that passes the focused test. Keep one canonical implementation and one authoritative state source; do not add fallback or compatibility behavior absent from acceptance. Refactor with the test green and recheck the behavior afterward.
+3. For removal-only work, remove the retired code and current documentation, then verify the observable absence or rejection, inverse path and dependent readers. Do not add a meaningless failing test solely to satisfy a ritual.
+4. Check unauthorized input, partial writes, error reporting and cleanup where the changed path crosses trust or transaction boundaries. Verify with focused checks matching the actual risk. [NIST SSDF](https://csrc.nist.gov/Pubs/sp/800/218/Final) supports integrating security verification into the development lifecycle; the project's active contract determines the exact checks.
 
 ## Navigation
 
